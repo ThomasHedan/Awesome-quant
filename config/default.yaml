@@ -82,6 +82,10 @@ ga:
   elite_size: 5
   sharing_radius: 0.8            # Jaccard similarity above which fitness is shared
   n_jobs: -1
+  # Steer the search towards one strategy type: trend following, momentum, breakout, mean reversion,
+  # reversal. Fitness is multiplied by purity^style_strength (share of the tree's logic of that type).
+  target_style: null
+  style_strength: 2.0
 
 fitness:
   min_trades_total: 150

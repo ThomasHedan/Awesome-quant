@@ -134,11 +134,13 @@ def list_conditions(
     run_id: RunId = None,
     limit: Annotated[int, Field(ge=1, le=500)] = 100,
     offset: Annotated[int, Field(ge=0)] = 0,
+    q: Annotated[str | None, Field(default=None, max_length=50)] = None,
 ) -> dict[str, Any]:
-    """Binary conditions kept after redundancy filtering (thresholds fitted on train), paginated."""
+    """Binary conditions kept after redundancy filtering (thresholds fitted on train), paginated.
+    ``q`` searches ids and descriptions (e.g. "rsi", "D1.", "cross_up@30")."""
     st = store()
     rid = _run(st, run_id)
-    rows, total = st.get_conditions(rid, family, limit, offset)
+    rows, total = st.get_conditions(rid, family, limit, offset, q)
     return {"run_id": rid, "total": total, "offset": offset, "conditions": _round(rows)}
 
 
@@ -293,6 +295,29 @@ def run_evolution(config_overrides: dict[str, Any] | None = None) -> dict[str, A
     cfg = base_config()
     st = store()
     job_id = jobs.launch_evolution(st, config_path(), overrides, cfg.resolve(cfg.storage.output_dir) / "jobs")
+    return {"job_id": job_id, "status": "running", "hint": "poll get_job_status(job_id)"}
+
+
+@mcp.tool()
+@_errors
+def run_campaign(
+    styles: Annotated[list[Literal["trend following", "momentum", "breakout", "mean reversion", "reversal"]] | None,
+                      Field(default=None, min_length=1, max_length=5)] = None,
+    config_overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Start, in the background, one style-targeted GA run per strategy type (all five by default), then a
+    decorrelated portfolio across them. Long: one full run per style. Poll get_job_status(job_id)."""
+    overrides = config_overrides or {}
+    locked = [k for k in overrides if k in LOCKED_OVERRIDES]
+    if locked:
+        raise HoldoutLockedError(f"overriding {locked} is not allowed from MCP (it could expose the holdout)")
+    try:
+        load_config(config_path(), overrides)
+    except Exception as exc:
+        raise ConfigError(f"invalid config_overrides: {exc}") from exc
+    cfg = base_config()
+    job_id = jobs.launch_evolution(store(), config_path(), overrides, cfg.resolve(cfg.storage.output_dir) / "jobs",
+                                   kind="campaign", styles=list(styles) if styles else None)
     return {"job_id": job_id, "status": "running", "hint": "poll get_job_status(job_id)"}
 
 

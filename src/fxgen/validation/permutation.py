@@ -73,6 +73,8 @@ def permute_universe(universe: dict[str, PairData], cfg: Config, rng: np.random.
 def run_permutation_test(universe: dict[str, PairData], cfg: Config, real_best: float, seed: int) -> PermutationResult:
     """Distribution of best GA fitness on permuted data and the p-value of ``real_best``."""
     perm = cfg.validation.permutation
+    # Shuffled H1 bars have no matching intrabar bars: permuted runs resolve stop/target without them.
+    cfg = cfg.model_copy(update={"backtest": cfg.backtest.model_copy(update={"intrabar_timeframe": None})})
     features = select_features(cfg)
     rng = np.random.default_rng(seed)
     best: list[float] = []

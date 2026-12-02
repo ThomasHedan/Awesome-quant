@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>fxgen</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <strong class="brand">fxgen</strong>
+  <nav>
+    <button data-tab="strategies" class="active">Stratégies</button>
+    <button data-tab="portfolio">Portefeuille</button>
+    <button data-tab="editor">Éditeur</button>
+    <button data-tab="launch">Lancer</button>
+  </nav>
+  <span id="config" class="muted"></span>
+</header>
+
+<main>
+  <section id="strategies" class="tab active">
+    <div class="toolbar">
+      <label>Run <select id="run"></select></label>
+      <label>Split <select id="stage"><option>validation</option><option>holdout</option><option>train</option></select></label>
+      <label>Tri <select id="sort"><option value="dsr">DSR</option><option value="sharpe">Sharpe</option><option value="fitness">Fitness</option></select></label>
+      <label>Type <select id="type"><option value="">tous</option></select></label>
+      <label><input type="checkbox" id="survivors"> survivants</label>
+    </div>
+    <div class="split">
+      <div class="panel list"><table id="ranking"></table></div>
+      <div class="panel detail" id="detail"><p class="muted">Sélectionne une stratégie.</p></div>
+    </div>
+  </section>
+
+  <section id="portfolio" class="tab">
+    <div class="toolbar">
+      <label>Stratégies max <input id="pf-max" type="number" value="5" min="1" max="30"></label>
+      <label>Corrélation max <input id="pf-corr" type="number" value="0.5" step="0.05" min="0.05" max="1"></label>
+      <label>Max par type <input id="pf-type" type="number" value="2" min="1"></label>
+      <label>Pondération <select id="pf-weight"><option value="equal">égale</option><option value="inverse_vol">inverse vol</option></select></label>
+      <label><input type="checkbox" id="pf-surv" checked> survivants seulement</label>
+      <button id="pf-build" class="primary">Construire</button>
+    </div>
+    <div id="pf-out"></div>
+  </section>
+
+  <section id="editor" class="tab">
+    <div class="split">
+      <div class="panel">
+        <h3>Arbre (JSON)</h3>
+        <textarea id="tree-json" spellcheck="false">{"if": "D1.dist_ema50>0",
+ "then": {"if": "H4.rsi14:cross_up@50", "then": {"leaf": "LONG"}, "else": {"leaf": "NO_TRADE"}},
+ "else": {"leaf": "SHORT"}}</textarea>
+        <div class="toolbar">
+          <label>Split <select id="bt-split"><option>validation</option><option>train</option><option>holdout</option></select></label>
+          <label>Paires <input id="bt-pairs" placeholder="toutes (ex. EURUSD GBPUSD)"></label>
+          <button id="bt-run" class="primary">Backtester</button>
+        </div>
+        <p class="muted small">Chaque backtest compte comme un essai dans le Deflated Sharpe. Le holdout est journalisé.</p>
+        <div id="bt-out"></div>
+      </div>
+      <div class="panel">
+        <h3>Conditions</h3>
+        <div class="toolbar">
+          <select id="cond-family"><option value="">toutes familles</option><option>trend</option><option>momentum</option>
+            <option>volatility</option><option>structure</option><option>volume</option><option>time</option></select>
+          <input id="cond-filter" placeholder="filtrer (ex. rsi, D1., cross)">
+        </div>
+        <p class="muted small">Clic = insérer l'id au curseur.</p>
+        <div id="cond-list" class="scroll tall"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="launch" class="tab">
+    <div class="split">
+      <div class="panel">
+        <h3>Run d'évolution</h3>
+        <label>Type visé <select id="ev-style"><option value="">aucun</option></select></label>
+        <label>Générations <input id="ev-gen" type="number" value="30" min="1"></label>
+        <label>Population <input id="ev-pop" type="number" value="200" min="10"></label>
+        <label>Profondeur max <input id="ev-depth" type="number" value="3" min="1" max="5"></label>
+        <button id="ev-run" class="primary">Lancer</button>
+      </div>
+      <div class="panel">
+        <h3>Campagne multi-types</h3>
+        <p class="muted small">Un run orienté par type, puis un portefeuille diversifié. Long : un run complet par type.</p>
+        <div id="camp-styles"></div>
+        <button id="camp-run" class="primary">Lancer la campagne</button>
+      </div>
+    </div>
+    <div class="panel"><h3>Tâches</h3><div id="jobs"></div></div>
+  </section>
+</main>
+
+<footer class="muted small">Graphiques : <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView Lightweight Charts™</a>
+  (Copyright © TradingView, Inc., licence Apache-2.0).</footer>
+
+<script src="/static/vendor/lightweight-charts.standalone.production.js"></script>
+<script type="module" src="/static/app.js"></script>
+</body>
+</html>

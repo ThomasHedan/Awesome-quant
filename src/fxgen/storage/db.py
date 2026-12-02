@@ -412,10 +412,16 @@ class Store:
                   dumps(r["condition"])) for r in rows],
             )
 
-    def get_conditions(self, run_id: str, family: str | None = None, limit: int = 100, offset: int = 0) -> tuple[list[dict[str, Any]], int]:
-        where = "WHERE run_id = ?" + (" AND family = ?" if family else "")
-        params: tuple[Any, ...] = (run_id, family) if family else (run_id,)
-        total = int(self.query(f"SELECT COUNT(*) AS n FROM run_conditions {where}", params)[0]["n"])
+    def get_conditions(self, run_id: str, family: str | None = None, limit: int = 100, offset: int = 0,
+                       q: str | None = None) -> tuple[list[dict[str, Any]], int]:
+        where, params = "WHERE run_id = ?", [run_id]
+        if family:
+            where += " AND family = ?"
+            params.append(family)
+        if q:
+            where += " AND (cond_id LIKE ? OR description LIKE ?)"
+            params += [f"%{q}%", f"%{q}%"]
+        total = int(self.query(f"SELECT COUNT(*) AS n FROM run_conditions {where}", tuple(params))[0]["n"])
         rows = self.query(
             f"SELECT cond_id, family, timeframe, kind, description, activation FROM run_conditions {where} "
             "ORDER BY family, cond_id LIMIT ? OFFSET ?",

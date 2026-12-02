@@ -93,6 +93,16 @@ def test_permuted_universe_excludes_holdout(session_cfg: Config) -> None:
     assert set(perm["EURUSD"].frames) == {"H1", "H4", "D1"}
 
 
+def test_permutation_ignores_intrabar_bars(session_cfg: Config) -> None:
+    cfg = session_cfg.model_copy(update={
+        "backtest": session_cfg.backtest.model_copy(update={"intrabar_timeframe": "M15"}),
+        "validation": session_cfg.validation.model_copy(update={
+            "permutation": session_cfg.validation.permutation.model_copy(update={"n_runs": 1})}),
+    })
+    res = run_permutation_test(load_universe(session_cfg), cfg, real_best=10.0, seed=2)
+    assert len(res.permuted_best) == 1
+
+
 def test_permutation_test_runs(session_cfg: Config) -> None:
     universe = load_universe(session_cfg)
     res = run_permutation_test(universe, session_cfg, real_best=10.0, seed=1)

@@ -27,6 +27,7 @@ from fxgen.pipeline import (
     classify_stored,
     generate_report,
     multicharts_export,
+    run_campaign,
     run_holdout,
     run_pipeline,
     write_pine,
@@ -149,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("datasets", help="list data files and their quality")
     sub.add_parser("evolve", help="evolve, validate and select finalists (no holdout)")
+    camp = sub.add_parser("campaign", help="one style-targeted run per strategy type, then a diversified portfolio")
+    camp.add_argument("--styles", nargs="*", help='e.g. "trend following" "mean reversion" reversal (default: all)')
     hold = sub.add_parser("holdout", help="evaluate a run's finalists on the holdout (once)")
     hold.add_argument("run_id", nargs="?")
     rep = sub.add_parser("report", help="HTML report of a tree")
@@ -161,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
     who.add_argument("--portfolio")
     mc = sub.add_parser("multicharts", help="MultiCharts files: prices, tree signals, PowerLanguage strategy, trades")
     mc.add_argument("tree_id")
+    web = sub.add_parser("app", help="local web app (http://127.0.0.1:8765)")
+    web.add_argument("--port", type=int, default=8765)
     sub.add_parser("runs", help="list runs")
     sub.add_parser("indicators", help="print the indicator library as Markdown")
     cls = sub.add_parser("classify", help="strategy type of a tree (trend following, mean reversion...)")
@@ -183,6 +188,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "evolve":
             run_id = run_pipeline(cfg, store)
             _print({"run_id": run_id, "ranking": str(cfg.resolve(cfg.storage.output_dir) / run_id / "ranking.csv")})
+        elif args.command == "campaign":
+            _print(run_campaign(cfg, store, args.styles or None))
         elif args.command == "holdout":
             run_id = args.run_id or store.latest_run()
             if run_id is None:
@@ -192,6 +199,12 @@ def main(argv: list[str] | None = None) -> int:
             _print({"report": str(generate_report(store, args.tree_id))})
         elif args.command == "pine":
             _print({"pine": str(write_pine(store, args.tree_id))})
+        elif args.command == "app":
+            from fxgen.web.app import main as serve
+
+            os.environ["FXGEN_CONFIG"] = str(args.config.resolve())
+            logger.info("fxgen app on http://127.0.0.1:%d (config %s)", args.port, args.config)
+            serve(port=args.port)
         elif args.command == "runs":
             _print(store.list_runs())
         elif args.command == "classify":

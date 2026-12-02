@@ -181,6 +181,10 @@ class Dataset:
     def __post_init__(self) -> None:
         self._by_id = {c.id: c for c in self.conditions}
 
+    @property
+    def by_id(self) -> dict[str, Condition]:
+        return self._by_id
+
     def has(self, cid: str) -> bool:
         return cid in self._by_id
 

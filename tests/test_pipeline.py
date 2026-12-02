@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -127,3 +128,21 @@ def test_classification_and_portfolio(finished: tuple[Config, Store, str]) -> No
     assert "pass all" in challenge_table(one)
     assert challenge_for_portfolio(store, pf["portfolio_id"])["members"] == [m["tree_id"] for m in members]
     assert store.holdout_trial_count() == holdout_before
+
+
+def test_campaign_runs_each_style_and_builds_a_portfolio(synthetic_dir: Path, tmp_path: Path) -> None:
+    from fxgen.pipeline import run_campaign
+
+    cfg = make_config(synthetic_dir, tmp_path / "c.db",
+                      validation={"walkforward": {"n_windows": 0}, "permutation": {"n_runs": 0},
+                                  "montecarlo": {"n_sims": 50}, "n_finalists": 2, "n_candidates": 4},
+                      portfolio={"survivors_only": False, "min_validation_sharpe": -10, "max_per_type": 1})
+    store = Store(tmp_path / "c.db")
+    summary = run_campaign(cfg, store, ["trend following", "reversal"])
+    assert set(summary["runs"]) == {"trend following", "reversal"}
+    runs = [store.get_run(r) for r in summary["runs"].values()]
+    styles = [json.loads(r["config_json"])["ga"]["target_style"] for r in runs]
+    assert styles == ["trend following", "reversal"]
+    assert "portfolio_id" in summary["portfolio"] or "error" in summary["portfolio"]
+    with pytest.raises(Exception, match="unknown styles"):
+        run_campaign(cfg, store, ["scalping"])

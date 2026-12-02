@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from fxgen.analysis.challenge import daily_series, simulate_challenge
-from fxgen.analysis.classify import classify
+from fxgen.analysis.classify import TARGET_STYLES, classify, style_purity
 from fxgen.analysis.portfolio import build_portfolio
 from fxgen.backtest.metrics import daily_r, per_year
 from fxgen.backtest.runner import BacktestResult, run_backtest
@@ -83,10 +83,13 @@ def store_backtest(store: Store, run_id: str, tree_id: str, split: str, result: 
                         per_year(result.trades, risk_pct), dsr=dsr)
 
 
-def select_candidates(evo: EvolutionResult, n: int, radius: float) -> list[Evaluation]:
-    """Best trees by train fitness, skipping near-clones of already selected ones."""
+def select_candidates(evo: EvolutionResult, n: int, radius: float,
+                      keep: Callable[[Evaluation], bool] | None = None) -> list[Evaluation]:
+    """Best trees by train fitness, skipping near-clones of already selected ones (and those ``keep`` rejects)."""
     picked: list[Evaluation] = []
     for e in evo.best(max(10 * n, 50)):
+        if keep is not None and not keep(e):
+            continue
         if picked:
             stack = np.stack([e.phenotype, *[p.phenotype for p in picked]])
             if similarity_matrix(stack)[0, 1:].max() >= radius:
@@ -141,7 +144,18 @@ def _run_stages(cfg: Config, store: Store, run_id: str, notify: Progress, stop: 
     store.log_trials(run_id, "ga", evo.n_trials)
     store.update_run(run_id, n_trials=evo.n_trials, history_json=evo.history_frame().to_dict("records"))
 
-    candidates = select_candidates(evo, cfg.validation.n_candidates, cfg.ga.sharing_radius)
+    keep = None
+    if cfg.ga.target_style is not None:
+        library = {c.id: c for c in ws.conditions}
+        target = cfg.ga.target_style
+
+        def keep(e: Evaluation) -> bool:
+            return style_purity(e.tree, library, target) >= 0.5
+
+    candidates = select_candidates(evo, cfg.validation.n_candidates, cfg.ga.sharing_radius, keep)
+    if not candidates and keep is not None:
+        logger.warning("no tree of type %s reached 50%% purity; validating the best trees of any type", cfg.ga.target_style)
+        candidates = select_candidates(evo, cfg.validation.n_candidates, cfg.ga.sharing_radius)
     notify("candidates", {"n_candidates": len(candidates)})
     for e in candidates:
         tid = save_tree(store, ws, e.tree)
@@ -190,6 +204,38 @@ def _run_stages(cfg: Config, store: Store, run_id: str, notify: Progress, stop: 
     write_rankings(store, cfg, run_id)
     notify("done", {"run_id": run_id, "n_candidates": len(candidates), "n_finalists": len(finalists)})
     logger.info("run %s: %d candidates, %d survive, %d finalists", run_id, len(candidates), len(survivors), len(finalists))
+
+
+def run_campaign(
+    cfg: Config,
+    store: Store,
+    styles: list[str] | None = None,
+    progress: Progress | None = None,
+    should_stop: Callable[[], bool] | None = None,
+) -> dict[str, Any]:
+    """One style-targeted run per strategy type, then a decorrelated portfolio across them."""
+    styles = styles or list(TARGET_STYLES)
+    unknown = [s for s in styles if s not in TARGET_STYLES]
+    if unknown:
+        raise FxgenError(f"unknown styles {unknown}; use {list(TARGET_STYLES)}")
+    notify = progress or (lambda stage, info: None)
+    runs: dict[str, str] = {}
+    for i, style in enumerate(styles):
+        notify("campaign", {"style": style, "step": i + 1, "of": len(styles)})
+        styled = Config.model_validate({**cfg.model_dump(mode="json"),
+                                        "ga": {**cfg.ga.model_dump(mode="json"), "target_style": style}})
+        runs[style] = run_pipeline(styled, store, progress=progress, should_stop=should_stop)
+    summary: dict[str, Any] = {"runs": runs, "survivors": {}}
+    for style, run_id in runs.items():
+        rows = store.ranking_rows(run_id)
+        summary["survivors"][style] = sum(1 for r in rows if r["survives"] and r["strategy_type"] == style)
+    try:
+        portfolio = build_and_report_portfolio(store, list(runs.values()), cfg.portfolio)
+        summary["portfolio"] = {k: portfolio[k] for k in ("portfolio_id", "report")} | {
+            "members": [(m["tree_id"], m["strategy_type"]) for m in portfolio["members"]]}
+    except FxgenError as exc:
+        summary["portfolio"] = {"error": str(exc)}
+    return summary
 
 
 def write_rankings(store: Store, cfg: Config, run_id: str) -> tuple[Path, Path]:

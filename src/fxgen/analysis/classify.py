@@ -2,6 +2,12 @@
 
 Two independent readings are combined:
 
+Labels: **trend following** (with the established trend), **momentum** (with
+the recent push), **breakout** (with a range break), **mean reversion** (fading
+an extreme back to the mean) and **reversal** (against the established trend,
+but only once a trigger - a cross, a turn or a candle pattern - confirms the
+new direction).
+
 * **Structure** - every condition on the path to a LONG/SHORT leaf is read as
   "with" or "against" the price move it describes. Each feature has a style
   (trend, momentum, breakout, filter) and a polarity (+1 when a high value is
@@ -28,7 +34,11 @@ from fxgen.conditions.builder import Condition
 from fxgen.tree.node import Action, Leaf, Node, Tree
 
 STYLES = ("trend", "momentum", "breakout", "filter")
-LABELS = ("trend following", "momentum", "breakout", "mean reversion", "mixed")
+LABELS = ("trend following", "momentum", "breakout", "mean reversion", "reversal", "mixed")
+TARGET_STYLES = LABELS[:-1]
+_SCORE_LABEL = {"trend": "trend following", "momentum": "momentum", "breakout": "breakout",
+                "mean_reversion": "mean reversion", "reversal": "reversal"}
+_TRIGGER_KINDS = ("cross_up", "cross_down", "rising")
 
 _RULES: list[tuple[str, str, int]] = [
     # (regex on feature name, style, polarity)
@@ -45,6 +55,10 @@ _RULES: list[tuple[str, str, int]] = [
     (r"^(bull_engulfing|bull_pinbar|marubozu_up|three_up|higher_high)$", "momentum", 1),
     (r"^(bear_engulfing|bear_pinbar|marubozu_down|three_down|lower_low)$", "momentum", -1),
 ]
+
+
+_PATTERNS = {"bull_engulfing", "bear_engulfing", "bull_pinbar", "bear_pinbar", "marubozu_up", "marubozu_down",
+             "three_up", "three_down", "higher_high", "lower_low"}
 
 
 def feature_profile(name: str) -> tuple[str, int]:
@@ -101,10 +115,12 @@ def structure_scores(tree: Tree, conditions: dict[str, Condition], branch_weight
     """Signed alignment per style (+ = with the move, - = against it) and filter tags."""
     with_move: dict[str, float] = defaultdict(float)
     against: dict[str, float] = defaultdict(float)
+    paired_counter = paired_trigger = 0.0
     tags: set[str] = set()
     trading = [(p, leaf, conds) for p, leaf, conds in _paths(tree) if leaf.action != Action.NO_TRADE]
     for path, leaf, conds in trading:
         weight = (branch_weights or {}).get(path, 1.0 / max(1, len(trading)))
+        counter = trigger = 0.0
         for cid, state in conds:
             cond = conditions[cid]
             style, _ = feature_profile(cond.feature)
@@ -118,15 +134,37 @@ def structure_scores(tree: Tree, conditions: dict[str, Condition], branch_weight
             alignment = int(leaf.action) * direction * strength * weight
             if alignment > 0:
                 with_move[style] += alignment
+                is_trigger = cond.kind in _TRIGGER_KINDS or feature_is_pattern(cond.feature)
+                if style == "momentum" and is_trigger:
+                    trigger += alignment
             elif alignment < 0:
                 against[style] += -alignment
+                if style == "trend":
+                    counter += -alignment
+        if counter > 0 and trigger > 0:
+            paired_counter += counter
+            paired_trigger += trigger
+    reversal = paired_counter + paired_trigger
     scores = {
         "trend": with_move["trend"],
-        "momentum": with_move["momentum"],
+        "momentum": with_move["momentum"] - paired_trigger,
         "breakout": with_move["breakout"],
-        "mean_reversion": against["momentum"] + against["breakout"] + against["trend"],
+        "mean_reversion": against["momentum"] + against["breakout"] + against["trend"] - paired_counter,
+        "reversal": reversal,
     }
-    return scores, sorted(tags)
+    return {k: max(0.0, v) for k, v in scores.items()}, sorted(tags)
+
+
+def feature_is_pattern(name: str) -> bool:
+    return name in _PATTERNS
+
+
+def style_purity(tree: Tree, conditions: dict[str, Condition], target: str) -> float:
+    """Share of the tree's directional structure that belongs to ``target`` (0..1)."""
+    key = {v: k for k, v in _SCORE_LABEL.items()}[target]
+    scores, _ = structure_scores(tree, conditions)
+    total = sum(scores.values())
+    return scores[key] / total if total > 0 else 0.0
 
 
 def behaviour_scores(trades: pd.DataFrame) -> dict[str, float]:
@@ -165,8 +203,7 @@ def classify(tree: Tree, conditions: dict[str, Condition], trades: pd.DataFrame 
         struct_label, struct_conf = "mixed", 0.0
     else:
         key = max(scores, key=lambda k: scores[k])
-        struct_label = {"trend": "trend following", "momentum": "momentum", "breakout": "breakout",
-                        "mean_reversion": "mean reversion"}[key]
+        struct_label = _SCORE_LABEL[key]
         struct_conf = scores[key] / total
         if struct_conf < 0.45:
             struct_label = "mixed"
@@ -184,7 +221,9 @@ def classify(tree: Tree, conditions: dict[str, Condition], trades: pd.DataFrame 
     label, confidence, agreement = struct_label, struct_conf, "structure only"
     if behav_label:
         follows = struct_label in ("trend following", "momentum", "breakout")
-        if (follows and behav_label == "with the move") or (struct_label == "mean reversion" and behav_label == "against the move"):
+        fades = struct_label in ("mean reversion", "reversal")
+        turning = struct_label == "reversal" and with_5d < -0.05 and with_1d > -0.05
+        if (follows and behav_label == "with the move") or (fades and behav_label == "against the move") or turning:
             agreement, confidence = "structure and behaviour agree", min(1.0, struct_conf + 0.2)
         elif behav_label == "no directional bias":
             agreement, confidence = "behaviour neutral", struct_conf * 0.8

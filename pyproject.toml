@@ -14,6 +14,8 @@ dependencies = [
     "jinja2>=3.1",
     "plotly>=5.18",
     "mcp>=1.2,<2",
+    "starlette>=0.40",
+    "uvicorn>=0.30",
 ]
 
 [project.optional-dependencies]
@@ -30,6 +32,11 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/fxgen"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"src/fxgen/web/static" = "fxgen/web/static"
+"src/fxgen/reporting/templates" = "fxgen/reporting/templates"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient`"]

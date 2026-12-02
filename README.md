@@ -19,6 +19,7 @@ uv run fxgen synth                                   # données synthétiques ->
 uv run fxgen --config config/demo.yaml evolve        # ~10 min sur 4 cœurs
 uv run fxgen --config config/demo.yaml holdout
 uv run fxgen --config config/demo.yaml portfolio
+uv run fxgen --config config/demo.yaml app           # app web locale : http://127.0.0.1:8765
 ```
 
 ## Commandes
@@ -31,6 +32,8 @@ Toutes acceptent `--config FICHIER` et `--set section.cle=valeur`.
 | `lse-download [--estimate]` | télécharge le forex de London Strategic Edge (voir Données) |
 | `datasets` | qualité des CSV : plages, trous, doublons, bougies réparées |
 | `evolve` | GA + validation + robustesse + finalistes (sans holdout) |
+| `campaign [--styles ...]` | un run orienté par type de stratégie, puis un portefeuille diversifié |
+| `app [--port 8765]` | app web locale : stratégies, graphiques, éditeur, portefeuille, challenge, lancement de runs |
 | `holdout [RUN_ID]` | holdout des finalistes, une seule fois par run, puis rapports et Pine |
 | `report` / `pine` / `classify TREE_ID` | rapport HTML / export Pine v6 / type de stratégie |
 | `multicharts TREE_ID` | fichiers pour re-tester un arbre dans MultiCharts (voir plus bas) |
@@ -75,7 +78,7 @@ data:
 |---|---|
 | `splits` | train < validation < holdout < end |
 | `conditions` | percentiles, redondance (\|corr\| > 0.9), filtres : `families`, `exclude_features`, `include_conditions`, `exclude_conditions` (globs, ex. `"D1.*"`, `"*:cross_*@*"`) |
-| `tree`, `ga` | profondeur max, population, générations, tournoi, crossover, mutation, élitisme, niching, `n_jobs` |
+| `tree`, `ga` | profondeur max, population, générations, tournoi, crossover, mutation, élitisme, niching, `n_jobs`, `target_style` (type visé) et `style_strength` |
 | `backtest`, `costs` | stop/TP en ATR (`atr_timeframe: D1`), sortie temporelle ou au changement de branche, risque par trade, `intrabar_timeframe` (M1/M5/M15 : départage stop/TP dans une même bougie) ; spread par paire, commission, swap |
 | `fitness` | trades min/max, pénalité de complexité, dépendance à une paire ou à une période |
 | `validation` | walk-forward, permutation, sensibilité, Monte Carlo, `dsr_min`, candidats, finalistes |
@@ -117,17 +120,33 @@ data:
 « En dessous » n'existe pas : c'est la branche `else`. La liste des indicateurs est dans
 [`docs/INDICATORS.md`](docs/INDICATORS.md).
 
-## Type de stratégie et portefeuille
+## Types de stratégies
 
-- **Type** (`classify`, `classify_strategy`) : trend following, momentum, breakout, mean reversion ou mixte.
-  Le classement combine les règles (indicateurs utilisés, dans le sens du mouvement ou contre lui) et le
-  comportement des trades (entrées dans ou contre le mouvement de la veille et des 5 derniers jours).
-- **Portefeuille** (`portfolio`, `build_portfolio`) :
-  - part des survivants triés par DSR de validation ;
-  - ajoute une stratégie seulement si sa corrélation journalière avec chaque membre reste sous le plafond, et
-    si son type n'a pas atteint son quota ;
-  - donne les pondérations, les métriques et le risque par trade compatible avec la prop firm ;
-  - ne lit jamais le holdout.
+| Type | Logique |
+|---|---|
+| trend following | dans le sens de la tendance établie (moyennes mobiles, SuperTrend, Ichimoku…) |
+| momentum | dans le sens de la poussée récente (RSI haut, ROC, MACD…) |
+| breakout | dans le sens d'une cassure (Donchian, plus hauts / plus bas) |
+| mean reversion | contre un excès (RSI très bas, prix loin de sa moyenne), pour un retour à la moyenne |
+| reversal | contre la tendance établie, mais seulement après un déclencheur (croisement, pattern, oscillateur qui repasse un niveau) |
+
+- **Identifier** (`classify`, `classify_strategy`) : les règles de l'arbre (indicateurs utilisés, dans le sens
+  du mouvement ou contre lui) et le comportement des trades (entrées dans ou contre le mouvement de la veille
+  et des 5 derniers jours). Une étiquette `mixed` signale une logique sans type dominant.
+- **Orienter** (`ga.target_style`) : la fitness est multipliée par la pureté du type visé
+  (pureté^`style_strength`), et seuls les arbres purs à au moins 50 % partent en validation.
+- **Diversifier** (`campaign`, outil MCP `run_campaign`) : un run orienté par type, puis un portefeuille avec
+  au plus `portfolio.max_per_type` stratégies de chaque type. C'est la voie directe vers des stratégies
+  rentables et différentes.
+
+## Portefeuille
+
+`portfolio`, `build_portfolio` :
+- part des survivants triés par DSR de validation ;
+- ajoute une stratégie seulement si sa corrélation journalière avec chaque membre reste sous le plafond, et
+  si son type n'a pas atteint son quota ;
+- donne les pondérations, les métriques et le risque par trade compatible avec la prop firm ;
+- ne lit jamais le holdout.
 
 ## Simulateur de challenge prop firm
 
@@ -195,7 +214,8 @@ Claude Desktop (`claude_desktop_config.json`) :
 | `list_datasets`, `list_conditions`, `list_runs` | `run_evolution` (tâche de fond) → `get_job_status`, `cancel_job` |
 | `get_rankings`, `get_tree`, `get_metrics`, `get_trades` | `backtest_tree` (journalisé ; compte dans le DSR) |
 | `get_robustness`, `compare_trees` | `run_robustness`, `classify_strategy` |
-| `get_portfolio` | `build_portfolio`, `simulate_challenge`, `export_pine`, `generate_report` |
+| `get_portfolio` | `build_portfolio`, `simulate_challenge`, `export_pine`, `export_multicharts`, `generate_report` |
+| | `run_campaign` (une recherche par type, en tâche de fond) |
 
 Restrictions côté MCP :
 - les sections `splits` et `storage` ne peuvent pas être modifiées ;
@@ -210,7 +230,8 @@ Restrictions côté MCP :
 | `market.py`, `workspace.py` | indicateurs alignés par paire, vues par split, bibliothèque de conditions |
 | `tree/`, `backtest/` | arbres (JSON, règles) ; moteur numba, coûts, métriques |
 | `ga/`, `validation/` | GA, fitness, niching ; robustesse, holdout |
-| `analysis/`, `reporting/` | type de stratégie, portefeuille ; classements, HTML, Pine |
+| `analysis/`, `reporting/` | type de stratégie, portefeuille, challenge ; classements, HTML, Pine, MultiCharts |
+| `web/` | app web locale (Starlette + TradingView Lightweight Charts, sans build) |
 | `storage/`, `pipeline.py`, `jobs.py`, `cli.py`, `mcp_server/` | SQLite, orchestration, tâches de fond, CLI, MCP |
 
 ## Performances et limites

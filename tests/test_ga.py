@@ -123,3 +123,17 @@ def test_evolve_can_be_cancelled(cfg: Config) -> None:
     ws = build_workspace(cfg)
     res = evolve(ws.split_dataset("train"), ws.conditions, cfg, ws.rules, should_stop=lambda: True)
     assert res.cancelled and len(res.history) == 1
+
+
+def test_target_style_steers_the_search(cfg: Config) -> None:
+    from fxgen.analysis.classify import style_purity
+
+    ws = build_workspace(cfg)
+    train = ws.split_dataset("train")
+    library = {c.id: c for c in ws.conditions}
+    plain = evolve(train, ws.conditions, cfg, ws.rules, seed=5)
+    styled_cfg = cfg.model_copy(update={"ga": cfg.ga.model_copy(update={"target_style": "mean reversion"})})
+    styled = evolve(train, ws.conditions, styled_cfg, ws.rules, seed=5)
+    purity = lambda res: np.mean([style_purity(e.tree, library, "mean reversion") for e in res.best(10)])  # noqa: E731
+    assert purity(styled) > purity(plain)
+    assert all("style_purity" in e.fitness.components for e in styled.best(5))

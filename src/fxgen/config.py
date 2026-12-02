@@ -124,6 +124,8 @@ class GAConfig(_Strict):
     elite_size: int = Field(5, ge=0)
     sharing_radius: float = Field(0.8, gt=0, le=1)
     n_jobs: int = -1
+    target_style: Literal["trend following", "momentum", "breakout", "mean reversion", "reversal"] | None = None
+    style_strength: float = Field(2.0, ge=0)
 
 
 class FitnessConfig(_Strict):

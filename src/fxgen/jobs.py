@@ -18,7 +18,7 @@ from typing import Any
 
 from fxgen.config import load_config
 from fxgen.logging_setup import setup_logging
-from fxgen.pipeline import Cancelled, run_pipeline
+from fxgen.pipeline import Cancelled, run_campaign, run_pipeline
 from fxgen.storage.db import Store
 
 logger = logging.getLogger(__name__)
@@ -26,10 +26,12 @@ logger = logging.getLogger(__name__)
 ACTIVE = ("queued", "running", "cancel_requested")
 
 
-def launch_evolution(store: Store, config_path: Path, overrides: dict[str, Any], log_dir: Path) -> str:
+def launch_evolution(store: Store, config_path: Path, overrides: dict[str, Any], log_dir: Path,
+                     kind: str = "evolution", styles: list[str] | None = None) -> str:
     """Validate the config, create the job row and start the worker. Returns the job id."""
     load_config(config_path, overrides)
-    job_id = store.create_job("evolution", overrides)
+    payload = {**overrides, "_styles": styles} if kind == "campaign" else overrides
+    job_id = store.create_job(kind, payload)
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = (log_dir / f"{job_id}.log").open("w")
     proc = subprocess.Popen(
@@ -81,7 +83,8 @@ def cancel(store: Store, job_id: str) -> dict[str, Any]:
 def work(db: Path, job_id: str, config_path: Path) -> None:
     store = Store(db)
     job = store.get_job(job_id)
-    overrides = job["overrides"] or {}
+    overrides = dict(job["overrides"] or {})
+    styles = overrides.pop("_styles", None)
     cfg = load_config(config_path, overrides)
 
     def progress(stage: str, info: dict[str, Any]) -> None:
@@ -94,8 +97,12 @@ def work(db: Path, job_id: str, config_path: Path) -> None:
         return store.get_job(job_id)["status"] == "cancel_requested"
 
     try:
-        run_id = run_pipeline(cfg, store, progress=progress, should_stop=should_stop)
-        store.update_job(job_id, status="done", run_id=run_id)
+        if job["kind"] == "campaign":
+            summary = run_campaign(cfg, store, styles, progress=progress, should_stop=should_stop)
+            store.update_job(job_id, status="done", progress_json={"stage": "done", **summary})
+        else:
+            run_id = run_pipeline(cfg, store, progress=progress, should_stop=should_stop)
+            store.update_job(job_id, status="done", run_id=run_id)
     except Cancelled as exc:
         store.update_job(job_id, status="cancelled", error=str(exc))
     except Exception as exc:

@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
+from fxgen.analysis.classify import style_purity
 from fxgen.backtest.engine import ExitRules
 from fxgen.backtest.runner import run_backtest
 from fxgen.conditions.builder import Condition
@@ -85,6 +86,11 @@ def _evaluate(tree: Tree) -> Evaluation:
     result = run_backtest(tree, dataset, rules, cfg.costs, cfg.backtest.risk_per_trade_pct)
     actions = [evaluate(tree, dataset.lookup(p), len(p))[0] for p in dataset.pairs.values()]
     fitness = compute_fitness(tree, result, dataset.period, cfg.fitness)
+    if cfg.ga.target_style is not None:
+        purity = style_purity(tree, dataset.by_id, cfg.ga.target_style)
+        fitness.components["style_purity"] = purity
+        if fitness.value > 0:
+            fitness.value *= purity**cfg.ga.style_strength
     return Evaluation(tree, tree_hash(tree), fitness, phenotype(actions))
 
 

@@ -64,3 +64,16 @@ def test_behaviour_reading() -> None:
     assert "disagrees" in c.agreement
     trades["direction"] = -trades["direction"]
     assert "agree" in classify(tree, _conds("H1.rsi14>p20", "H1.rsi14>p80"), trades).agreement
+
+
+def test_reversal_needs_counter_trend_and_trigger() -> None:
+    from fxgen.analysis.classify import style_purity
+
+    ids = ("D1.dist_ema50>p30", "H1.rsi14:cross_up@30", "H1.rsi14>p80")
+    reversal = Node("D1.dist_ema50>p30", N, Node("H1.rsi14:cross_up@30", L, N))
+    c = classify(reversal, _conds(*ids))
+    assert c.label == "reversal" and c.structure["reversal"] > 0
+    fade = Node("D1.dist_ema50>p30", N, L)
+    assert classify(fade, _conds(*ids)).label == "mean reversion"
+    assert style_purity(reversal, _conds(*ids), "reversal") > 0.9
+    assert style_purity(reversal, _conds(*ids), "trend following") == 0.0
