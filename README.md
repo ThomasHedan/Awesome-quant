@@ -28,7 +28,7 @@ Toutes acceptent `--config FICHIER` et `--set section.cle=valeur`.
 
 | Commande | Rôle |
 |---|---|
-| `synth [--edge 0.02]` | données synthétiques ; `--edge 0` = bruit pur (rien ne doit survivre) |
+| `synth [--edge 0.02] [--mr-edge 0.04]` | données synthétiques : momentum 5 jours et retour à la moyenne sur 1 jour implantés ; `--edge 0 --mr-edge 0` = bruit pur (rien ne doit survivre) |
 | `lse-download [--estimate]` | télécharge le forex de London Strategic Edge (voir Données) |
 | `datasets` | qualité des CSV : plages, trous, doublons, bougies réparées |
 | `evolve` | GA + validation + robustesse + finalistes (sans holdout) |
@@ -50,7 +50,7 @@ Portefeuilles dans `output/portfolios/`. Tout est aussi stocké en SQLite (`stor
 
 | Source | Config | Notes |
 |---|---|---|
-| Synthétique | `config/demo.yaml` | 12 paires 2015-2024, edge de momentum 5 jours implanté. Sert à tester la plomberie, pas le marché. |
+| Synthétique | `config/demo.yaml` | 12 paires 2015-2024, deux edges implantés (momentum 5 jours, retour à la moyenne 1 jour) pour que plusieurs types aient quelque chose à trouver. Sert à tester la plomberie, pas le marché. |
 | [London Strategic Edge](https://londonstrategicedge.com/data) | `config/lse.yaml` | gratuit, clé requise : `export LSE_API_KEY=...` puis `fxgen lse-download` |
 | Tes CSV | section `data` | un fichier par paire et timeframe (`{pair}_{timeframe}.csv`) |
 

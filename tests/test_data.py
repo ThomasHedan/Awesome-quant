@@ -150,3 +150,17 @@ def test_synthetic_is_deterministic_and_valid() -> None:
     assert not (h1.index.day_of_week == 5).any()
     d1 = a["EURUSD"]["D1"]
     assert (d1.index.hour == 22).all()
+
+
+def test_planted_mean_reversion_reverses_the_last_day() -> None:
+    def beta(mr: float) -> float:
+        u = generate_universe(start="2016-01-03", end="2018-01-01", pairs={"EURUSD": 1.1, "GBPUSD": 1.3}, seed=4,
+                              edge=0.0, mr_edge=mr)
+        rows = []
+        for frames in u.values():
+            c = np.log(frames["H1"]["close"])
+            rows.append(pd.DataFrame({"past": np.sign(c.diff(24)), "next": c.shift(-24) - c}))
+        d = pd.concat(rows).dropna()
+        return float(np.polyfit(d["past"], d["next"], 1)[0])
+
+    assert beta(0.06) < beta(0.0) and beta(0.06) < 0

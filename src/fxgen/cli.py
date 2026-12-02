@@ -139,6 +139,8 @@ def main(argv: list[str] | None = None) -> int:
     synth.add_argument("--start", default="2015-01-04")
     synth.add_argument("--end", default="2025-01-01")
     synth.add_argument("--no-intrabar", action="store_true", help="skip the M15 files used to resolve stop/target")
+    synth.add_argument("--mr-edge", type=float, default=0.04,
+                       help="planted 1-day mean reversion strength (0 = none), on top of the 5-day momentum")
 
     lse = sub.add_parser("lse-download", help="download forex H1 candles from London Strategic Edge (key in LSE_API_KEY)")
     lse.add_argument("--pairs", nargs="*", help="pairs (default: data.pairs of the config)")
@@ -188,7 +190,7 @@ def main(argv: list[str] | None = None) -> int:
         store = Store(cfg.resolve(cfg.storage.database))
         if args.command == "synth":
             write_universe(args.out, start=args.start, end=args.end, edge=args.edge, seed=args.seed,
-                           intrabar=not args.no_intrabar)
+                           intrabar=not args.no_intrabar, mr_edge=args.mr_edge)
         elif args.command == "lse-download":
             _print(lse_download(args, cfg.data.pairs))
         elif args.command == "datasets":
