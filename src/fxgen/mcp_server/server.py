@@ -171,8 +171,9 @@ def get_rankings(
     note = None
     if stage == "holdout" and not run["holdout_done"]:
         note = "holdout stage not executed for this run yet (CLI: fxgen holdout RUN_ID)"
+    pbo = _json(run.get("pbo_json"))
     return {"run_id": rid, "stage": stage, "sorted_by": column, "total_trials": st.total_trials(),
-            "rows": _round(rows), "note": note}
+            "pbo": _round(pbo.get("pbo")) if pbo else None, "rows": _round(rows), "note": note}
 
 
 @mcp.tool()
@@ -418,6 +419,16 @@ def export_multicharts(tree_id: TreeId, run_id: RunId = None) -> dict[str, Any]:
     st = store()
     rid = _tree_run(st, tree_id, run_id)
     return pipeline.multicharts_export(st, tree_id, rid)
+
+
+@mcp.tool()
+@_errors
+def check_forward(tree_id: TreeId, trades_csv: Annotated[str, Field(min_length=1)], run_id: RunId = None) -> dict[str, Any]:
+    """Compare a tree's live or demo trades (CSV with exit_time and r_multiple, or profit and risk) with its
+    backtest: probability of such a low expectancy, drawdown percentile and a verdict (ok, watch, stop)."""
+    st = store()
+    rid = _tree_run(st, tree_id, run_id)
+    return _round(pipeline.forward_check(st, tree_id, trades_csv, rid))
 
 
 @mcp.tool()

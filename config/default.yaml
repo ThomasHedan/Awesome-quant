@@ -157,6 +157,15 @@ portfolio:
   max_per_type: 2               # max strategies of the same type (trend following, mean reversion...); null = no cap
   weighting: equal              # equal | inverse_vol
 
+# Exit presets per strategy type used by `fxgen campaign` (multiples of the D1 ATR; bars are execution bars).
+campaign:
+  style_exits:
+    trend following: {stop_atr: 1.5, take_profit_atr: null, max_holding_bars: 480, exit_on_leaf_change: true}
+    momentum:        {stop_atr: 1.0, take_profit_atr: 2.0,  max_holding_bars: 120, exit_on_leaf_change: false}
+    breakout:        {stop_atr: 1.0, take_profit_atr: 3.0,  max_holding_bars: 240, exit_on_leaf_change: false}
+    mean reversion:  {stop_atr: 1.0, take_profit_atr: 1.0,  max_holding_bars: 48,  exit_on_leaf_change: true}
+    reversal:        {stop_atr: 1.0, take_profit_atr: 2.0,  max_holding_bars: 120, exit_on_leaf_change: false}
+
 storage:
   database: output/fxgen.db
   output_dir: output

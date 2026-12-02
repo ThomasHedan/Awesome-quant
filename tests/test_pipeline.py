@@ -28,6 +28,8 @@ def test_run_is_stored(finished: tuple[Config, Store, str]) -> None:
     cfg, store, run_id = finished
     run = store.get_run(run_id)
     assert run["status"] == "done" and run["n_trials"] > 0 and not run["holdout_done"]
+    pbo = json.loads(run["pbo_json"])
+    assert pbo["pbo"] is None or 0 <= pbo["pbo"] <= 1
     rows = store.ranking_rows(run_id)
     assert rows and all(r["survives"] is not None for r in rows)
     assert not store.query("SELECT * FROM metrics WHERE run_id = ? AND split = 'holdout'", (run_id,))
@@ -143,6 +145,21 @@ def test_campaign_runs_each_style_and_builds_a_portfolio(synthetic_dir: Path, tm
     runs = [store.get_run(r) for r in summary["runs"].values()]
     styles = [json.loads(r["config_json"])["ga"]["target_style"] for r in runs]
     assert styles == ["trend following", "reversal"]
+    exits = [json.loads(r["config_json"])["backtest"] for r in runs]
+    assert exits[0]["take_profit_atr"] is None and exits[0]["exit_on_leaf_change"] is True
+    assert exits[1]["max_holding_bars"] == cfg.campaign.style_exits["reversal"]["max_holding_bars"]
     assert "portfolio_id" in summary["portfolio"] or "error" in summary["portfolio"]
     with pytest.raises(Exception, match="unknown styles"):
         run_campaign(cfg, store, ["scalping"])
+
+
+def test_forward_check(finished: tuple[Config, Store, str], tmp_path: Path) -> None:
+    from fxgen.pipeline import forward_check
+
+    _, store, run_id = finished
+    tid = store.ranking_rows(run_id)[0]["tree_id"]
+    trades = store.get_trades(run_id, tid, "validation").head(40)
+    path = tmp_path / "live.csv"
+    trades[["exit_time", "r_multiple"]].to_csv(path, index=False)
+    out = forward_check(store, tid, path, run_id)
+    assert out["n_live_trades"] == len(trades) and out["verdict"] in {"ok", "watch", "stop"}

@@ -63,6 +63,9 @@ async function loadRanking() {
   const q = new URLSearchParams({ stage, sort_by: $("#sort").value, top_n: "200", run_id: $("#run").value });
   const data = await api(`/api/rankings?${q}`);
   state.rows = data.rows;
+  $("#pbo").textContent = data.pbo === null || data.pbo === undefined ? "" :
+    `PBO ${pct(data.pbo)} · ${data.total_trials} essais`;
+  $("#pbo").className = data.pbo > 0.5 ? "ko small" : "muted small";
   renderRanking(stage, data.note);
 }
 

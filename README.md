@@ -33,6 +33,7 @@ Toutes acceptent `--config FICHIER` et `--set section.cle=valeur`.
 | `datasets` | qualité des CSV : plages, trous, doublons, bougies réparées |
 | `evolve` | GA + validation + robustesse + finalistes (sans holdout) |
 | `campaign [--styles ...]` | un run orienté par type de stratégie, puis un portefeuille diversifié |
+| `forward TREE_ID trades.csv` | trades réels ou démo comparés au backtest : verdict ok / à surveiller / couper |
 | `stability [--seeds 5]` | GA relancé avec plusieurs graines : familles, indicateurs et types qui reviennent, accord des meilleurs arbres |
 | `app [--port 8765]` | app web locale : stratégies, graphiques, éditeur, portefeuille, challenge, lancement de runs |
 | `holdout [RUN_ID]` | holdout des finalistes, une seule fois par run, puis rapports et Pine |
@@ -85,6 +86,7 @@ data:
 | `validation` | walk-forward, permutation, sensibilité, Monte Carlo, `stress`, `dsr_min`, `unseen_pairs`, candidats, finalistes |
 | `prop_firm` | DD max, perte journalière max, risque minimal exigé ; `challenge` : phases (objectif, durée, jours tradés min), DD fixe ou suiveur, frais, grille de risque, décote de l'edge |
 | `portfolio` | nombre de stratégies, corrélation max, critère, quota par type, pondération |
+| `campaign` | `style_exits` : sorties par type (trend following laisse courir, mean reversion vise petit et court…) |
 
 ## Garanties anti-biais
 
@@ -94,6 +96,7 @@ data:
 | Seuils hors échantillon | percentiles calculés sur le train, toutes paires confondues, sur des indicateurs normalisés |
 | Holdout verrouillé | le GA le refuse ; lu une seule fois par run ; tout accès manuel est journalisé et compte dans le DSR |
 | Nombre d'essais | DSR (Bailey & López de Prado) avec N = tous les arbres évalués + backtests manuels + accès holdout |
+| Sélection | PBO par CSCV pour chaque run : fréquence à laquelle le meilleur candidat de l'échantillon finit sous la médiane hors échantillon (affichée dans le classement) |
 | Bruit | permutation : tout le pipeline est relancé sur des bougies mélangées (19 runs, p ≤ 0,05) |
 | Paires inédites | `validation.unseen_pairs` : paires exclues du GA, des seuils et de la validation ; un survivant doit aussi y gagner (contrôle `unseen_pairs`) ; le holdout couvre toutes les paires |
 
@@ -141,8 +144,8 @@ data:
   et des 5 derniers jours). Une étiquette `mixed` signale une logique sans type dominant.
 - **Orienter** (`ga.target_style`) : la fitness est multipliée par la pureté du type visé
   (pureté^`style_strength`), et seuls les arbres purs à au moins 50 % partent en validation.
-- **Diversifier** (`campaign`, outil MCP `run_campaign`) : un run orienté par type, puis un portefeuille avec
-  au plus `portfolio.max_per_type` stratégies de chaque type. C'est la voie directe vers des stratégies
+- **Diversifier** (`campaign`, outil MCP `run_campaign`) : un run orienté par type, chacun avec ses sorties
+  (`campaign.style_exits`), puis un portefeuille avec au plus `portfolio.max_per_type` stratégies de chaque type. C'est la voie directe vers des stratégies
   rentables et différentes.
 
 ## Portefeuille
@@ -191,6 +194,14 @@ Dans MultiCharts :
 2. les mettre en data1 et data2 du graphique ;
 3. compiler et appliquer la stratégie, en activant Bar Magnifier.
 
+## Suivi forward / live
+
+`fxgen forward TREE_ID trades.csv` (outil MCP `check_forward`) compare des trades réels ou de démo
+(colonnes `exit_time` et `r_multiple`, ou `profit` et `risk`) aux trades du backtest :
+- probabilité d'une espérance aussi basse si la stratégie fonctionne encore ;
+- percentile du drawdown observé parmi ceux attendus pour le même nombre de trades ;
+- verdict : `ok`, `watch` (à surveiller) ou `stop` (couper).
+
 ## Export Pine v6
 
 L'export est un indicateur TradingView :
@@ -222,6 +233,7 @@ Claude Desktop (`claude_desktop_config.json`) :
 | `get_robustness`, `compare_trees` | `run_robustness`, `classify_strategy` |
 | `get_portfolio` | `build_portfolio`, `simulate_challenge`, `export_pine`, `export_multicharts`, `generate_report` |
 | | `run_campaign` (une recherche par type), `run_stability` (plusieurs graines), en tâche de fond |
+| | `check_forward` (trades réels contre backtest) |
 
 Restrictions côté MCP :
 - les sections `splits` et `storage` ne peuvent pas être modifiées ;

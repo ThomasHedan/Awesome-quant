@@ -19,6 +19,8 @@ import pandas as pd
 
 from fxgen.analysis.challenge import daily_series, simulate_challenge
 from fxgen.analysis.classify import TARGET_STYLES, classify, style_purity
+from fxgen.analysis.forward import compare_forward, read_live_trades
+from fxgen.analysis.pbo import pbo_cscv
 from fxgen.analysis.portfolio import build_portfolio
 from fxgen.analysis.stability import run_stability
 from fxgen.backtest.metrics import daily_r, per_year
@@ -168,6 +170,9 @@ def _run_stages(cfg: Config, store: Store, run_id: str, notify: Progress, stop: 
         if stop():
             raise Cancelled(f"run {run_id} cancelled during validation")
 
+    if len(candidates) > 1:
+        store.update_run(run_id, pbo_json=run_pbo(store, run_id))
+
     permutation: PermutationResult | None = None
     if cfg.validation.permutation.n_runs > 0 and candidates:
         notify("permutation", {"n_runs": cfg.validation.permutation.n_runs})
@@ -224,7 +229,8 @@ def run_campaign(
     runs: dict[str, str] = {}
     for i, style in enumerate(styles):
         notify("campaign", {"style": style, "step": i + 1, "of": len(styles)})
-        styled = Config.model_validate({**cfg.model_dump(mode="json"),
+        backtest = {**cfg.backtest.model_dump(mode="json"), **cfg.campaign.style_exits.get(style, {})}
+        styled = Config.model_validate({**cfg.model_dump(mode="json"), "backtest": backtest,
                                         "ga": {**cfg.ga.model_dump(mode="json"), "target_style": style}})
         runs[style] = run_pipeline(styled, store, progress=progress, should_stop=should_stop)
     summary: dict[str, Any] = {"runs": runs, "survivors": {}}
@@ -238,6 +244,31 @@ def run_campaign(
     except FxgenError as exc:
         summary["portfolio"] = {"error": str(exc)}
     return summary
+
+
+def forward_check(store: Store, tree_id: str, trades_csv: str | Path, run_id: str | None = None) -> dict[str, Any]:
+    """Compare live trades of a tree with its train + validation trades."""
+    run_id = run_id or store.run_of_tree(tree_id)
+    if run_id is None:
+        raise TreeError(f"tree {tree_id} is not attached to any run")
+    backtest = store.get_trades(run_id, tree_id)
+    backtest = backtest[backtest["split"].isin(["train", "validation"])]
+    live = read_live_trades(trades_csv)
+    cfg = run_config(store, run_id)
+    return {"tree_id": tree_id, "run_id": run_id, "first_live_exit": str(live["exit_time"].iloc[0]),
+            **compare_forward(live["r_multiple"].to_numpy(), backtest["r_multiple"].to_numpy(), seed=cfg.seed)}
+
+
+def run_pbo(store: Store, run_id: str) -> dict[str, Any]:
+    """Probability of backtest overfitting of a run's candidates (train + validation days)."""
+    cfg = run_config(store, run_id)
+    period = split_period(cfg.splits, "train+validation")
+    ids = [r["tree_id"] for r in store.query("SELECT tree_id FROM run_trees WHERE run_id = ? AND is_candidate = 1", (run_id,))]
+    series = {}
+    for tid in ids:
+        trades = store.get_trades(run_id, tid)
+        series[tid] = daily_r(trades[trades["split"].isin(["train", "validation"])], period)
+    return pbo_cscv(pd.DataFrame(series))
 
 
 def run_stability_study(cfg: Config, store: Store, n_seeds: int = 5, top_n: int = 10,

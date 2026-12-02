@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS runs (
     permutation_json TEXT,
     walkforward_json TEXT,
     history_json TEXT,
+    pbo_json TEXT,
     error TEXT
 );
 CREATE TABLE IF NOT EXISTS trees (
@@ -159,6 +160,7 @@ _ADDED_COLUMNS = [
     ("trades", "move_5d", "REAL"),
     ("run_trees", "strategy_type", "TEXT"),
     ("run_trees", "classification_json", "TEXT"),
+    ("runs", "pbo_json", "TEXT"),
 ]
 SPLIT_ORDER = ("train", "validation", "holdout")
 

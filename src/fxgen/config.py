@@ -237,6 +237,38 @@ class PortfolioConfig(_Strict):
     weighting: Literal["equal", "inverse_vol"] = "equal"
 
 
+def _default_style_exits() -> dict[str, dict[str, Any]]:
+    return {
+        "trend following": {"stop_atr": 1.5, "take_profit_atr": None, "max_holding_bars": 480, "exit_on_leaf_change": True},
+        "momentum": {"stop_atr": 1.0, "take_profit_atr": 2.0, "max_holding_bars": 120, "exit_on_leaf_change": False},
+        "breakout": {"stop_atr": 1.0, "take_profit_atr": 3.0, "max_holding_bars": 240, "exit_on_leaf_change": False},
+        "mean reversion": {"stop_atr": 1.0, "take_profit_atr": 1.0, "max_holding_bars": 48, "exit_on_leaf_change": True},
+        "reversal": {"stop_atr": 1.0, "take_profit_atr": 2.0, "max_holding_bars": 120, "exit_on_leaf_change": False},
+    }
+
+
+class CampaignConfig(_Strict):
+    """Per-style exit presets applied by ``fxgen campaign`` (merged into ``backtest``).
+
+    A trend follower lets winners run and leaves when its trend condition flips;
+    a mean reverter takes a quick, small target. Set ``style_exits: {}`` to use
+    the ``backtest`` section for every style.
+    """
+
+    style_exits: dict[str, dict[str, Any]] = Field(default_factory=_default_style_exits)
+
+    @field_validator("style_exits")
+    @classmethod
+    def _valid(cls, v: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+        styles = {"trend following", "momentum", "breakout", "mean reversion", "reversal"}
+        unknown = set(v) - styles
+        if unknown:
+            raise ValueError(f"unknown styles in campaign.style_exits: {sorted(unknown)}")
+        for preset in v.values():
+            BacktestConfig.model_validate(preset)
+        return v
+
+
 class StorageConfig(_Strict):
     database: str = "output/fxgen.db"
     output_dir: str = "output"
@@ -255,6 +287,7 @@ class Config(_Strict):
     validation: ValidationConfig = ValidationConfig()
     prop_firm: PropFirmConfig = PropFirmConfig()
     portfolio: PortfolioConfig = PortfolioConfig()
+    campaign: CampaignConfig = CampaignConfig()
     storage: StorageConfig = StorageConfig()
 
     @model_validator(mode="after")

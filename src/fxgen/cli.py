@@ -25,6 +25,7 @@ from fxgen.pipeline import (
     challenge_for_portfolio,
     challenge_for_tree,
     classify_stored,
+    forward_check,
     generate_report,
     multicharts_export,
     run_campaign,
@@ -170,6 +171,9 @@ def main(argv: list[str] | None = None) -> int:
     stab = sub.add_parser("stability", help="multi-seed GA study: recurring conditions, styles, unused features")
     stab.add_argument("--seeds", type=int, default=5)
     stab.add_argument("--top", type=int, default=10)
+    fwd = sub.add_parser("forward", help="compare live/demo trades of a tree with its backtest")
+    fwd.add_argument("tree_id")
+    fwd.add_argument("trades_csv", type=Path, help="CSV with exit_time and r_multiple (or profit and risk)")
     sub.add_parser("runs", help="list runs")
     sub.add_parser("indicators", help="print the indicator library as Markdown")
     cls = sub.add_parser("classify", help="strategy type of a tree (trend following, mean reversion...)")
@@ -214,6 +218,8 @@ def main(argv: list[str] | None = None) -> int:
             _print({k: res[k] for k in ("path", "best_tree_agreement", "styles", "per_seed")}
                    | {"recurring_families": res["recurring_families"], "recurring_features": res["recurring_features"][:15],
                       "features_never_used": len(res["features_never_used"])})
+        elif args.command == "forward":
+            _print(forward_check(store, args.tree_id, args.trades_csv))
         elif args.command == "runs":
             _print(store.list_runs())
         elif args.command == "classify":
