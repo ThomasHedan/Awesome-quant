@@ -11,6 +11,9 @@ data:
   execution_timeframe: H1
   context_timeframes: [H4, D1]
 
+backtest:
+  intrabar_timeframe: M1         # fxgen lse-download writes M1 bars: stop vs target resolved minute by minute
+
 splits:
   train_start: "2018-01-01"
   validation_start: "2023-01-01"

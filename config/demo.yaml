@@ -15,6 +15,9 @@ splits:
   holdout_start: "2023-01-01"
   end: "2024-12-31"
 
+backtest:
+  intrabar_timeframe: M15        # synthetic data ships 15-minute bars to resolve stop vs target
+
 costs:
   commission_pips_round_turn: 0.7
   default_spread_pips: 1.5

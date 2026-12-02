@@ -3,7 +3,9 @@
 Timing contract: the tree is evaluated at the close of bar ``t``; any order
 resulting from it is filled at the open of bar ``t + 1``. Stops and targets are
 set from the ATR known at the decision bar and checked against each bar's
-high/low (stop first when both are touched, fills at the open on gaps).
+high/low, with fills at the open on gaps. When a bar touches both the stop and
+the target, the intrabar bars (M1/M5/M15, if configured) decide which came
+first; without them, or inside one intrabar bar, the stop is assumed first.
 
 After a stop, target or time exit the same branch cannot re-enter until the
 tree leaves it, so one signal episode produces at most one such trade.
@@ -50,6 +52,27 @@ class ExitRules:
 
 
 @numba.njit(cache=True)
+def _target_first(ib_high: np.ndarray, ib_low: np.ndarray, start: int, end: int, pos: int,
+                  stop: float, target: float) -> bool:
+    """Walk the intrabar bars: True when the target is reached before the stop.
+
+    A sub-bar touching both levels counts as a stop (its own order is unknown).
+    """
+    for i in range(start, end):
+        if pos == 1:
+            if ib_low[i] <= stop:
+                return False
+            if ib_high[i] >= target:
+                return True
+        else:
+            if ib_high[i] >= stop:
+                return False
+            if ib_low[i] <= target:
+                return True
+    return False
+
+
+@numba.njit(cache=True)
 def _simulate(
     open_: np.ndarray,
     high: np.ndarray,
@@ -62,10 +85,14 @@ def _simulate(
     tp_atr: float,
     max_hold: int,
     exit_on_leaf_change: bool,
+    ib_high: np.ndarray,
+    ib_low: np.ndarray,
+    ib_start: np.ndarray,
+    ib_end: np.ndarray,
 ) -> np.ndarray:
     n = open_.shape[0]
-    # columns: entry_idx, exit_idx, direction, entry_price, exit_price, stop_dist, reason, leaf
-    out = np.empty((n, 8))
+    # columns: entry_idx, exit_idx, direction, entry_price, exit_price, stop_dist, reason, leaf, intrabar-resolved
+    out = np.zeros((n, 9))
     k = 0
     pos = 0
     entry_idx = 0
@@ -110,24 +137,24 @@ def _simulate(
         if pos != 0:
             exit_price = np.nan
             reason = -1
-            if pos == 1:
-                if open_[j] <= stop and j > entry_idx:
-                    exit_price, reason = open_[j], _STOP
-                elif low[j] <= stop:
-                    exit_price, reason = stop, _STOP
-                elif tp_atr > 0 and open_[j] >= target and j > entry_idx:
-                    exit_price, reason = open_[j], _TARGET
-                elif tp_atr > 0 and high[j] >= target:
+            later = j > entry_idx
+            hit_stop = low[j] <= stop if pos == 1 else high[j] >= stop
+            hit_target = tp_atr > 0 and (high[j] >= target if pos == 1 else low[j] <= target)
+            if later and (open_[j] <= stop if pos == 1 else open_[j] >= stop):
+                exit_price, reason = open_[j], _STOP
+            elif later and tp_atr > 0 and (open_[j] >= target if pos == 1 else open_[j] <= target):
+                exit_price, reason = open_[j], _TARGET
+            elif hit_stop and hit_target:
+                if ib_end[j] > ib_start[j] and _target_first(ib_high, ib_low, ib_start[j], ib_end[j], pos, stop, target):
                     exit_price, reason = target, _TARGET
-            else:
-                if open_[j] >= stop and j > entry_idx:
-                    exit_price, reason = open_[j], _STOP
-                elif high[j] >= stop:
+                else:
                     exit_price, reason = stop, _STOP
-                elif tp_atr > 0 and open_[j] <= target and j > entry_idx:
-                    exit_price, reason = open_[j], _TARGET
-                elif tp_atr > 0 and low[j] <= target:
-                    exit_price, reason = target, _TARGET
+                if ib_end[j] > ib_start[j]:
+                    out[k, 8] = 1.0
+            elif hit_stop:
+                exit_price, reason = stop, _STOP
+            elif hit_target:
+                exit_price, reason = target, _TARGET
             if reason >= 0:
                 out[k, 0] = entry_idx
                 out[k, 1] = j
@@ -168,6 +195,7 @@ def rollover_units(index: pd.DatetimeIndex) -> np.ndarray:
 TRADE_COLUMNS = [
     "pair", "entry_time", "exit_time", "direction", "entry_price", "exit_price", "bars_held",
     "gross_pips", "cost_pips", "net_pips", "r_multiple", "exit_reason", "leaf", "move_1d", "move_5d",
+    "intrabar_resolved",
 ]
 
 
@@ -197,9 +225,13 @@ def simulate_pair(
     costs: CostsConfig,
 ) -> pd.DataFrame:
     """Simulate one pair and return its trades (one row per trade, net of costs)."""
+    n = len(data.index)
+    ib_start = data.ib_start if data.ib_start is not None else np.zeros(n, dtype=np.int64)
+    ib_end = data.ib_end if data.ib_end is not None else np.zeros(n, dtype=np.int64)
     raw = _simulate(
         data.open, data.high, data.low, data.close, data.atr, action.astype(np.int8), leaf.astype(np.int16),
         rules.stop_atr, rules.take_profit_atr or 0.0, rules.max_holding_bars or 0, rules.exit_on_leaf_change,
+        data.ib_high, data.ib_low, ib_start, ib_end,
     )
     if raw.shape[0] == 0:
         return pd.DataFrame(columns=TRADE_COLUMNS)
@@ -233,5 +265,6 @@ def simulate_pair(
             "leaf": raw[:, 7].astype(np.int16),
             "move_1d": prior_move(data, decision_idx, per_day),
             "move_5d": prior_move(data, decision_idx, 5 * per_day),
+            "intrabar_resolved": raw[:, 8] > 0,
         }
     )

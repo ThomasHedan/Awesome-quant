@@ -66,14 +66,18 @@ def load_csv(path: str | Path, pair: str, timeframe: str, data_cfg: DataConfig) 
 
 
 def file_path(cfg: Config, pair: str, timeframe: str) -> Path:
-    """Path of the CSV holding ``pair`` at ``timeframe``."""
+    """Path of the CSV holding ``pair`` at ``timeframe`` (a gzipped ``.csv.gz`` twin is accepted)."""
     name = cfg.data.file_pattern.format(pair=pair, timeframe=timeframe)
-    return cfg.resolve(cfg.data.directory) / name
+    path = cfg.resolve(cfg.data.directory) / name
+    gz = path.with_name(path.name + ".gz")
+    return gz if not path.exists() and gz.exists() else path
 
 
 def load_pair(cfg: Config, pair: str, timeframes: list[str] | None = None) -> PairData:
     """Load the execution and context timeframes for one pair."""
     tfs = timeframes or [cfg.data.execution_timeframe, *cfg.data.context_timeframes]
+    if timeframes is None and cfg.backtest.intrabar_timeframe:
+        tfs.append(cfg.backtest.intrabar_timeframe)
     frames: dict[str, pd.DataFrame] = {}
     quality: dict[str, DataQuality] = {}
     for tf in tfs:
@@ -98,9 +102,9 @@ def discover_datasets(cfg: Config) -> list[dict[str, object]]:
     if not directory.exists():
         return []
     pattern = re.escape(cfg.data.file_pattern).replace(r"\{pair\}", r"(?P<pair>\w+?)").replace(
-        r"\{timeframe\}", r"(?P<timeframe>H1|H4|D1)"
+        r"\{timeframe\}", r"(?P<timeframe>M1|M5|M15|H1|H4|D1)"
     )
-    regex = re.compile(f"^{pattern}$")
+    regex = re.compile(f"^{pattern}(?:\\.gz)?$")
     found: list[dict[str, object]] = []
     for path in sorted(directory.iterdir()):
         match = regex.match(path.name)

@@ -26,6 +26,7 @@ from fxgen.pipeline import (
     challenge_for_tree,
     classify_stored,
     generate_report,
+    multicharts_export,
     run_holdout,
     run_pipeline,
     write_pine,
@@ -97,7 +98,7 @@ def lse_download(args: argparse.Namespace, default_pairs: list[str]) -> dict[str
     pairs = args.pairs or default_pairs
     if args.estimate:
         return {p: estimate_rows(client, p, start, end) for p in pairs}
-    return download_universe(client, pairs, start, end, args.out, args.years_per_chunk)
+    return download_universe(client, pairs, start, end, args.out, args.years_per_chunk, args.timeframe)
 
 
 def challenge_table(res: dict[str, Any]) -> str:
@@ -134,6 +135,7 @@ def main(argv: list[str] | None = None) -> int:
     synth.add_argument("--seed", type=int, default=42)
     synth.add_argument("--start", default="2015-01-04")
     synth.add_argument("--end", default="2025-01-01")
+    synth.add_argument("--no-intrabar", action="store_true", help="skip the M15 files used to resolve stop/target")
 
     lse = sub.add_parser("lse-download", help="download forex H1 candles from London Strategic Edge (key in LSE_API_KEY)")
     lse.add_argument("--pairs", nargs="*", help="pairs (default: data.pairs of the config)")
@@ -141,6 +143,8 @@ def main(argv: list[str] | None = None) -> int:
     lse.add_argument("--end", default=None, help="last day (default: yesterday)")
     lse.add_argument("--out", type=Path, default=PROJECT_ROOT / "data" / "lse")
     lse.add_argument("--years-per-chunk", type=float, default=5.0)
+    lse.add_argument("--timeframe", choices=["1m", "1h"], default="1m",
+                     help="1m (default, same quota) also enables intrabar stop/target resolution")
     lse.add_argument("--estimate", action="store_true", help="only print the rows each pair would read")
 
     sub.add_parser("datasets", help="list data files and their quality")
@@ -155,6 +159,8 @@ def main(argv: list[str] | None = None) -> int:
     who = chal.add_mutually_exclusive_group(required=True)
     who.add_argument("--tree")
     who.add_argument("--portfolio")
+    mc = sub.add_parser("multicharts", help="MultiCharts files: prices, tree signals, PowerLanguage strategy, trades")
+    mc.add_argument("tree_id")
     sub.add_parser("runs", help="list runs")
     sub.add_parser("indicators", help="print the indicator library as Markdown")
     cls = sub.add_parser("classify", help="strategy type of a tree (trend following, mean reversion...)")
@@ -168,7 +174,8 @@ def main(argv: list[str] | None = None) -> int:
         cfg = load_config(args.config, parse_overrides(args.overrides))
         store = Store(cfg.resolve(cfg.storage.database))
         if args.command == "synth":
-            write_universe(args.out, start=args.start, end=args.end, edge=args.edge, seed=args.seed)
+            write_universe(args.out, start=args.start, end=args.end, edge=args.edge, seed=args.seed,
+                           intrabar=not args.no_intrabar)
         elif args.command == "lse-download":
             _print(lse_download(args, cfg.data.pairs))
         elif args.command == "datasets":
@@ -192,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "portfolio":
             out = build_and_report_portfolio(store, args.runs or None, cfg.portfolio)
             _print({k: out[k] for k in ("portfolio_id", "members", "report")} | {"result": out["result"]["splits"]})
+        elif args.command == "multicharts":
+            _print(multicharts_export(store, args.tree_id))
         elif args.command == "challenge":
             res = (challenge_for_tree(store, args.tree) if args.tree
                    else challenge_for_portfolio(store, args.portfolio))

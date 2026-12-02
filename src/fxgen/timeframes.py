@@ -7,6 +7,9 @@ import pandas as pd
 from fxgen.errors import DataError
 
 TIMEFRAME_DURATION: dict[str, pd.Timedelta] = {
+    "M1": pd.Timedelta(minutes=1),
+    "M5": pd.Timedelta(minutes=5),
+    "M15": pd.Timedelta(minutes=15),
     "H1": pd.Timedelta(hours=1),
     "H4": pd.Timedelta(hours=4),
     "D1": pd.Timedelta(days=1),

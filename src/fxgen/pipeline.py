@@ -29,6 +29,7 @@ from fxgen.errors import FxgenError, HoldoutLockedError, TreeError
 from fxgen.ga.diversity import similarity_matrix
 from fxgen.ga.evolve import Evaluation, EvolutionResult, GenerationStats, evolve
 from fxgen.reporting.html_report import ReportData, render_report
+from fxgen.reporting.multicharts import export_multicharts
 from fxgen.reporting.pine import export_pine
 from fxgen.reporting.portfolio_report import render_portfolio
 from fxgen.reporting.ranking import ranking_frame, write_ranking
@@ -286,6 +287,18 @@ def challenge_for_portfolio(store: Store, portfolio_id: str, challenge: Challeng
     assert daily is not None and traded is not None
     return {"portfolio_id": portfolio_id, "members": [m["tree_id"] for m in members],
             **simulate_challenge(daily, traded, cfg.prop_firm, cfg.seed, challenge)}
+
+
+def multicharts_export(store: Store, tree_id: str, run_id: str | None = None) -> dict[str, Any]:
+    """Price, signal and trade files plus the PowerLanguage strategy (train + validation only)."""
+    run_id = run_id or store.run_of_tree(tree_id)
+    if run_id is None:
+        raise TreeError(f"tree {tree_id} is not attached to any run")
+    cfg = run_config(store, run_id)
+    ws = get_workspace(cfg)
+    tree = from_dict(store.get_tree(tree_id)["tree_json"])
+    return export_multicharts(ws, tree, tree_id, ws.period("train+validation"),
+                              output_dir(cfg, run_id) / "multicharts" / tree_id)
 
 
 def generate_report(store: Store, tree_id: str, run_id: str | None = None) -> Path:

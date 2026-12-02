@@ -363,6 +363,16 @@ def export_pine(tree_id: TreeId, run_id: RunId = None) -> dict[str, Any]:
 
 @mcp.tool()
 @_errors
+def export_multicharts(tree_id: TreeId, run_id: RunId = None) -> dict[str, Any]:
+    """Files to re-test a tree in MultiCharts: prices, the tree's signals as a data2 series, a generic
+    PowerLanguage strategy and fxgen's trade list for comparison (train + validation only)."""
+    st = store()
+    rid = _tree_run(st, tree_id, run_id)
+    return pipeline.multicharts_export(st, tree_id, rid)
+
+
+@mcp.tool()
+@_errors
 def generate_report(tree_id: TreeId, run_id: RunId = None) -> dict[str, Any]:
     """Render the HTML report of a tree and return its path."""
     st = store()

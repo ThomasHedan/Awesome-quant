@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -156,3 +158,54 @@ def test_time_helpers_ignore_timestamp_resolution() -> None:
     assert bars_per_day(ns) == bars_per_day(us) == 24
     assert bars_per_day(pd.date_range("2020-01-06", periods=10, freq="4h", tz="UTC").as_unit("s")) == 6
     np.testing.assert_array_equal(rollover_units(ns), rollover_units(us))
+
+
+def _ambiguous_bar(sub_highs: list[float], sub_lows: list[float]) -> PairSplit:
+    data = _split([1.1, 1.1, 1.1, 1.1], high=[1.1, 1.1, 1.1025, 1.1], low=[1.1, 1.1, 1.0985, 1.1])
+    n_sub = len(sub_highs)
+    data.ib_high = np.array([1.1] * 8 + sub_highs + [1.1] * 4)
+    data.ib_low = np.array([1.1] * 8 + sub_lows + [1.1] * 4)
+    data.ib_start = np.array([0, 4, 8, 8 + n_sub])
+    data.ib_end = np.array([4, 8, 8 + n_sub, 12 + n_sub])
+    return data
+
+
+def test_intrabar_bars_decide_stop_or_target() -> None:
+    action, leaf = _signal(4, {1: 1})
+    target_first = _ambiguous_bar([1.1005, 1.1025, 1.1000, 1.1000], [1.0995, 1.0999, 1.0985, 1.0990])
+    t = simulate_pair(target_first, action, leaf, RULES, NO_COST)
+    assert t["exit_reason"].iloc[0] == "target" and bool(t["intrabar_resolved"].iloc[0])
+    stop_first = _ambiguous_bar([1.1005, 1.1000, 1.1025, 1.1000], [1.0985, 1.0999, 1.0995, 1.0990])
+    assert simulate_pair(stop_first, action, leaf, RULES, NO_COST)["exit_reason"].iloc[0] == "stop"
+    same_sub_bar = _ambiguous_bar([1.1025, 1.1000, 1.1000, 1.1000], [1.0985, 1.0999, 1.0995, 1.0990])
+    assert simulate_pair(same_sub_bar, action, leaf, RULES, NO_COST)["exit_reason"].iloc[0] == "stop"
+    no_intrabar = _split([1.1, 1.1, 1.1, 1.1], high=[1.1, 1.1, 1.1025, 1.1], low=[1.1, 1.1, 1.0985, 1.1])
+    t = simulate_pair(no_intrabar, action, leaf, RULES, NO_COST)
+    assert t["exit_reason"].iloc[0] == "stop" and not bool(t["intrabar_resolved"].iloc[0])
+
+
+def test_gap_beyond_target_fills_at_open() -> None:
+    data = _split([1.1, 1.1, 1.1, 1.1040, 1.1040], open_=[1.1, 1.1, 1.1, 1.1030, 1.104],
+                  high=[1.1, 1.1, 1.1, 1.1045, 1.104], low=[1.1, 1.1, 1.1, 1.0980, 1.104])
+    action, leaf = _signal(5, {1: 1})
+    t = simulate_pair(data, action, leaf, RULES, NO_COST)
+    assert t["exit_reason"].iloc[0] == "target" and t["exit_price"].iloc[0] == pytest.approx(1.1030)
+
+
+def test_workspace_with_intrabar_data(tmp_path: Path) -> None:
+    from conftest import make_config
+    from fxgen.data.synthetic import write_universe
+
+    directory = tmp_path / "d"
+    write_universe(directory, start="2019-01-06", end="2019-07-01", seed=3, intrabar=True)
+    cfg = make_config(directory, tmp_path / "x.db", backtest={"intrabar_timeframe": "M15"},
+                      data={"directory": str(directory), "pairs": ["EURUSD"]},
+                      splits={"train_start": "2019-02-01", "validation_start": "2019-04-01",
+                              "holdout_start": "2019-05-01", "end": "2019-06-28"})
+    ws = build_workspace(cfg)
+    frame = ws.frames["EURUSD"]
+    assert ((frame.ib_end - frame.ib_start) == 4).mean() > 0.99
+    tree = Node("H1.dist_ema20>0", Leaf(Action.LONG), Leaf(Action.SHORT))
+    rules = ExitRules(0.03, 0.03, None, False)
+    result = run_backtest(tree, ws.tree_dataset(tree, ws.train), rules, cfg.costs, 0.5)
+    assert result.trades["intrabar_resolved"].any()

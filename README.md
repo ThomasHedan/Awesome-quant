@@ -33,6 +33,7 @@ Toutes acceptent `--config FICHIER` et `--set section.cle=valeur`.
 | `evolve` | GA + validation + robustesse + finalistes (sans holdout) |
 | `holdout [RUN_ID]` | holdout des finalistes, une seule fois par run, puis rapports et Pine |
 | `report` / `pine` / `classify TREE_ID` | rapport HTML / export Pine v6 / type de stratégie |
+| `multicharts TREE_ID` | fichiers pour re-tester un arbre dans MultiCharts (voir plus bas) |
 | `portfolio [--runs ...]` | portefeuille de stratégies non corrélées |
 | `challenge --tree ID` / `--portfolio ID` | simulateur de challenge prop firm |
 | `runs` / `indicators` | liste des runs / liste des indicateurs en Markdown |
@@ -49,7 +50,8 @@ Portefeuilles dans `output/portfolios/`. Tout est aussi stocké en SQLite (`stor
 | Tes CSV | section `data` | un fichier par paire et timeframe (`{pair}_{timeframe}.csv`) |
 
 **LSE** :
-- seul le H1 est téléchargé ; H4 et D1 sont reconstruits localement (bascule journalière à 22 h UTC) ;
+- le M1 est téléchargé (même quota que le H1, que LSE construit aussi depuis les minutes) ; H1, H4 et D1
+  sont reconstruits localement (bascule journalière à 22 h UTC) ;
 - plan gratuit : environ 3 paires × 10 ans par jour, donc environ 4 jours pour 12 paires ;
 - relancer la commande reprend où elle s'était arrêtée (tranches vérifiées par SHA-256) ;
 - `config/lse.yaml` : train 2018-2022, validation 2023-2024, holdout depuis 2025 ;
@@ -74,7 +76,7 @@ data:
 | `splits` | train < validation < holdout < end |
 | `conditions` | percentiles, redondance (\|corr\| > 0.9), filtres : `families`, `exclude_features`, `include_conditions`, `exclude_conditions` (globs, ex. `"D1.*"`, `"*:cross_*@*"`) |
 | `tree`, `ga` | profondeur max, population, générations, tournoi, crossover, mutation, élitisme, niching, `n_jobs` |
-| `backtest`, `costs` | stop/TP en ATR (`atr_timeframe: D1`), sortie temporelle ou au changement de branche, risque par trade ; spread par paire, commission, swap |
+| `backtest`, `costs` | stop/TP en ATR (`atr_timeframe: D1`), sortie temporelle ou au changement de branche, risque par trade, `intrabar_timeframe` (M1/M5/M15 : départage stop/TP dans une même bougie) ; spread par paire, commission, swap |
 | `fitness` | trades min/max, pénalité de complexité, dépendance à une paire ou à une période |
 | `validation` | walk-forward, permutation, sensibilité, Monte Carlo, `dsr_min`, candidats, finalistes |
 | `prop_firm` | DD max, perte journalière max, risque minimal exigé ; `challenge` : phases (objectif, durée, jours tradés min), DD fixe ou suiveur, frais, grille de risque, décote de l'edge |
@@ -148,6 +150,21 @@ Le meilleur risque est indiqué.
 - `edge_haircut: 0.5` retire la moitié du rendement moyen du backtest, toujours optimiste ;
 - les pertes latentes intrajournalières ne sont pas modélisées, donc le vrai risque journalier est un peu plus
   élevé.
+
+## Vérification dans MultiCharts
+
+`fxgen multicharts TREE_ID` écrit, pour le train et la validation (jamais le holdout) :
+- les prix au format ASCII de MultiCharts (horodatés à la clôture des bougies), et les sous-bougies si
+  `intrabar_timeframe` est réglé ;
+- les signaux de l'arbre sous forme d'une seconde série par paire (data2) ;
+- une stratégie PowerLanguage générique (`.pls`) qui les exécute avec le moteur de MultiCharts ;
+- la liste des trades fxgen, à comparer avec la « List of Trades ».
+
+Dans MultiCharts :
+1. importer `fxgen_PAIR_H1.txt` et `fxgen_PAIR_signal.txt` dans QuoteManager (le second comme symbole
+   `PAIR_FXGEN_SIG`, même timeframe) ;
+2. les mettre en data1 et data2 du graphique ;
+3. compiler et appliquer la stratégie, en activant Bar Magnifier.
 
 ## Export Pine v6
 

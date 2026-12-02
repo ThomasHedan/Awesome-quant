@@ -78,7 +78,8 @@ def _pair_shocks(pair: str, factors: dict[str, np.ndarray], rng: np.random.Gener
 
 def _hourly_to_bars(
     log_returns: np.ndarray, hours: pd.DatetimeIndex, start_price: float, base_vol: float, rng: np.random.Generator
-) -> pd.DataFrame:
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """H1 bars and their 15-minute sub-bars (the H1 high/low are the sub-bars' extremes)."""
     n = len(log_returns)
     sub = rng.standard_normal((n, SUBSTEPS)) * base_vol / np.sqrt(SUBSTEPS)
     sub = sub - sub.mean(axis=1, keepdims=True) + log_returns[:, None] / SUBSTEPS
@@ -88,7 +89,20 @@ def _hourly_to_bars(
     high_log = np.maximum(path.max(axis=1), open_log)
     low_log = np.minimum(path.min(axis=1), open_log)
     volume = np.round(np.abs(log_returns) / base_vol * 400 + rng.uniform(50, 150, n))
-    return pd.DataFrame(
+    sub_close = path.ravel()
+    sub_open = np.concatenate([[np.log(start_price)], sub_close[:-1]])
+    sub_index = (hours.repeat(SUBSTEPS) + pd.to_timedelta(np.tile(np.arange(SUBSTEPS) * 15, n), unit="min")).rename("time")
+    m15 = pd.DataFrame(
+        {
+            "open": np.exp(sub_open),
+            "high": np.exp(np.maximum(sub_open, sub_close)),
+            "low": np.exp(np.minimum(sub_open, sub_close)),
+            "close": np.exp(sub_close),
+            "volume": np.repeat(volume / SUBSTEPS, SUBSTEPS).round(),
+        },
+        index=sub_index,
+    )
+    h1 = pd.DataFrame(
         {
             "open": np.exp(open_log),
             "high": np.exp(high_log),
@@ -98,6 +112,7 @@ def _hourly_to_bars(
         },
         index=hours.rename("time"),
     )
+    return h1, m15
 
 
 def generate_universe(
@@ -107,8 +122,9 @@ def generate_universe(
     edge: float = 0.02,
     seed: int = 42,
     edge_window: int = 120,
+    intrabar: bool = False,
 ) -> dict[str, dict[str, pd.DataFrame]]:
-    """Simulate H1/H4/D1 bars for every pair. Returns ``{pair: {tf: frame}}``."""
+    """Simulate H1/H4/D1 (and M15 with ``intrabar``) bars for every pair. Returns ``{pair: {tf: frame}}``."""
     pairs = pairs or DEFAULT_PAIRS
     rng = np.random.default_rng(seed)
     hours = _trading_hours(start, end)
@@ -119,8 +135,10 @@ def generate_universe(
     for pair, price in pairs.items():
         shocks = _pair_shocks(pair, factors, rng)
         returns = _simulate(shocks, session, base_vol, edge, edge_window)
-        h1 = _hourly_to_bars(returns, hours, price, base_vol * 0.5, rng)
+        h1, m15 = _hourly_to_bars(returns, hours, price, base_vol * 0.5, rng)
         universe[pair] = {"H1": h1, "H4": resample(h1, "H4"), "D1": resample(h1, "D1")}
+        if intrabar:
+            universe[pair]["M15"] = m15
     return universe
 
 
@@ -131,14 +149,17 @@ def write_universe(
     edge: float = 0.02,
     seed: int = 42,
     file_pattern: str = "{pair}_{timeframe}.csv",
+    intrabar: bool = False,
 ) -> list[Path]:
-    """Generate the synthetic universe and write one CSV per pair and timeframe."""
+    """Generate the synthetic universe and write one CSV per pair and timeframe (M15 gzipped)."""
     directory = Path(directory)
     directory.mkdir(parents=True, exist_ok=True)
     written: list[Path] = []
-    for pair, frames in generate_universe(start, end, edge=edge, seed=seed).items():
+    for pair, frames in generate_universe(start, end, edge=edge, seed=seed, intrabar=intrabar).items():
         for tf, frame in frames.items():
             path = directory / file_pattern.format(pair=pair, timeframe=tf)
+            if tf.startswith("M"):
+                path = path.with_name(path.name + ".gz")
             out = frame.copy()
             out.index = out.index.strftime("%Y-%m-%d %H:%M:%S")
             out.to_csv(path, index_label="time", float_format="%.6f")

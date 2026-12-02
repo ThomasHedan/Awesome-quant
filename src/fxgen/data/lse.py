@@ -1,9 +1,11 @@
 """Downloader for London Strategic Edge (LSE Data 3.0) forex candles.
 
 The API is ``GET https://download.londonstrategicedge.com/v3/<call>`` with the
-key in the ``X-API-Key`` header (free key from the Databank page). Only H1
-candles are downloaded; H4 and D1 are rebuilt locally with the 22:00 UTC daily
-roll, which saves quota and keeps every timeframe consistent.
+key in the ``X-API-Key`` header (free key from the Databank page). One
+timeframe is downloaded, M1 by default: forex H1 candles are folded from the
+same stored minute bars, so M1 costs exactly the same quota and also feeds the
+intrabar stop/target resolution. H1, H4 and D1 are rebuilt locally with the
+22:00 UTC daily roll.
 
 Free-plan limits that shape this module (from the API documentation):
 
@@ -21,6 +23,7 @@ download interrupted by a quota resumes where it stopped.
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import logging
@@ -127,18 +130,19 @@ def _chunks(start: pd.Timestamp, end: pd.Timestamp, years: float) -> list[tuple[
     return out
 
 
-def _download_chunk(client: LseClient, symbol: str, start: pd.Timestamp, end: pd.Timestamp, raw_dir: Path) -> list[Path]:
-    path = raw_dir / f"{start.date()}_{end.date()}.csv"
+def _download_chunk(client: LseClient, symbol: str, start: pd.Timestamp, end: pd.Timestamp, raw_dir: Path,
+                    timeframe: str = "1m") -> list[Path]:
+    path = raw_dir / f"{timeframe}_{start.date()}_{end.date()}.csv.gz"
     if path.exists():
         return [path]
-    resp = client.get("export", {"market": "forex", "symbol": symbol, "timeframe": "1h", "from": str(start.date()),
+    resp = client.get("export", {"market": "forex", "symbol": symbol, "timeframe": timeframe, "from": str(start.date()),
                                  "to": str(end.date()), "format": "csv"})
     if resp.status == 200:
         expected = resp.headers.get("x-checksum-sha256")
         if expected and hashlib.sha256(resp.body).hexdigest() != expected.lower():
             raise DataError(f"{symbol} {start.date()}..{end.date()}: checksum mismatch, the file was truncated; run again")
         tmp = path.with_suffix(".part")
-        tmp.write_bytes(resp.body)
+        tmp.write_bytes(gzip.compress(resp.body, compresslevel=6))
         tmp.replace(path)
         logger.info("%s %s..%s: %s rows", symbol, start.date(), end.date(), resp.headers.get("x-export-rows", "?"))
         return [path]
@@ -148,15 +152,15 @@ def _download_chunk(client: LseClient, symbol: str, start: pd.Timestamp, end: pd
         middle = start + (end - start) / 2
         middle = pd.Timestamp(middle.date())
         logger.info("%s %s..%s too wide for one export, splitting", symbol, start.date(), end.date())
-        return (_download_chunk(client, symbol, start, middle, raw_dir)
-                + _download_chunk(client, symbol, middle + pd.Timedelta(days=1), end, raw_dir))
+        return (_download_chunk(client, symbol, start, middle, raw_dir, timeframe)
+                + _download_chunk(client, symbol, middle + pd.Timedelta(days=1), end, raw_dir, timeframe))
     if code == "history-limit" and body.get("earliest"):
         earliest = pd.Timestamp(str(body["earliest"])[:10]) + pd.Timedelta(days=1)
         if earliest > end:
             logger.warning("%s %s..%s is entirely before the plan's history window", symbol, start.date(), end.date())
             return []
         logger.warning("%s: the plan's history starts at %s, skipping earlier dates", symbol, earliest.date())
-        return _download_chunk(client, symbol, earliest, end, raw_dir)
+        return _download_chunk(client, symbol, earliest, end, raw_dir, timeframe)
     raise DataError(f"LSE export {symbol} {start.date()}..{end.date()} failed: {resp.status} {code} {body.get('message', '')}")
 
 
@@ -181,20 +185,26 @@ def normalise_candles(raw: pd.DataFrame) -> pd.DataFrame:
 
 
 def download_pair(client: LseClient, pair: str, start: str, end: str, out_dir: Path,
-                  years_per_chunk: float = 5.0, file_pattern: str = "{pair}_{timeframe}.csv") -> dict[str, object]:
-    """Download one pair's H1 candles and write H1, H4 and D1 CSV files for fxgen."""
+                  years_per_chunk: float = 5.0, file_pattern: str = "{pair}_{timeframe}.csv",
+                  timeframe: str = "1m") -> dict[str, object]:
+    """Download one pair (M1 by default) and write M1 (gzipped), H1, H4 and D1 files for fxgen."""
     symbol = lse_symbol(pair)
     raw_dir = out_dir / "raw" / pair.upper()
     raw_dir.mkdir(parents=True, exist_ok=True)
     files: list[Path] = []
     for a, b in _chunks(pd.Timestamp(start), pd.Timestamp(end), years_per_chunk):
-        files += _download_chunk(client, symbol, a, b, raw_dir)
+        files += _download_chunk(client, symbol, a, b, raw_dir, timeframe)
     if not files:
         raise DataError(f"{pair}: no data downloaded")
-    h1 = normalise_candles(pd.concat([pd.read_csv(f) for f in sorted(files)], ignore_index=True))
+    base = normalise_candles(pd.concat([pd.read_csv(f) for f in sorted(files)], ignore_index=True))
+    frames = {"M1": base, "H1": resample(base, "H1")} if timeframe == "1m" else {"H1": base}
+    frames |= {"H4": resample(frames["H1"], "H4"), "D1": resample(frames["H1"], "D1")}
+    h1 = frames["H1"]
     written = {}
-    for tf, frame in {"H1": h1, "H4": resample(h1, "H4"), "D1": resample(h1, "D1")}.items():
+    for tf, frame in frames.items():
         path = out_dir / file_pattern.format(pair=pair.upper(), timeframe=tf)
+        if tf == "M1":
+            path = path.with_name(path.name + ".gz")
         out = frame.copy()
         out.index = out.index.strftime("%Y-%m-%d %H:%M:%S")
         out.to_csv(path, index_label="time", float_format="%.6f")
@@ -203,12 +213,12 @@ def download_pair(client: LseClient, pair: str, start: str, end: str, out_dir: P
 
 
 def download_universe(client: LseClient, pairs: list[str], start: str, end: str, out_dir: Path,
-                      years_per_chunk: float = 5.0) -> dict[str, object]:
+                      years_per_chunk: float = 5.0, timeframe: str = "1m") -> dict[str, object]:
     """Download every pair; stops cleanly on an exhausted quota and reports what is left."""
     done, remaining = [], list(pairs)
     for pair in pairs:
         try:
-            done.append(download_pair(client, pair, start, end, out_dir, years_per_chunk))
+            done.append(download_pair(client, pair, start, end, out_dir, years_per_chunk, timeframe=timeframe))
             remaining.remove(pair)
         except QuotaExhausted as exc:
             logger.warning("%s", exc)
@@ -218,6 +228,6 @@ def download_universe(client: LseClient, pairs: list[str], start: str, end: str,
 
 def estimate_rows(client: LseClient, pair: str, start: str, end: str) -> dict[str, object]:
     """Rows an H1 export would read (no download, no row allowance used)."""
-    resp = client.get("estimate", {"market": "forex", "symbol": lse_symbol(pair), "timeframe": "1h",
+    resp = client.get("estimate", {"market": "forex", "symbol": lse_symbol(pair), "timeframe": "1m",
                                    "from": start, "to": end, "format": "csv"})
     return resp.json()

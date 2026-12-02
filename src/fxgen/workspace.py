@@ -88,6 +88,7 @@ def build_frames(cfg: Config, universe: dict[str, PairData], features: list[Feat
             cfg.data.context_timeframes,
             cfg.backtest.atr_period,
             atr_timeframe=cfg.backtest.atr_timeframe,
+            intrabar_timeframe=cfg.backtest.intrabar_timeframe,
         )
         for pair, data in universe.items()
     }

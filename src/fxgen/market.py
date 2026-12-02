@@ -38,6 +38,7 @@ class PairFrame:
     atr: pd.Series
     features: pd.DataFrame
     states: pd.DataFrame
+    intrabar: pd.DataFrame | None = None
     feature_values: np.ndarray = field(init=False, repr=False)
     state_values: np.ndarray = field(init=False, repr=False)
     feature_cols: dict[str, int] = field(init=False, repr=False)
@@ -48,6 +49,18 @@ class PairFrame:
         self.state_values = np.asfortranarray(self.states.to_numpy(bool))
         self.feature_cols = {c: i for i, c in enumerate(self.features.columns)}
         self.state_cols = {c: i for i, c in enumerate(self.states.columns)}
+        n = len(self.ohlc)
+        if self.intrabar is None or self.intrabar.empty:
+            self.ib_high = self.ib_low = np.empty(0)
+            self.ib_start = self.ib_end = np.zeros(n, dtype=np.int64)
+        else:
+            ib_index = self.intrabar.index
+            opens = self.ohlc.index
+            bar = pd.Series(opens[1 : min(n, 500)] - opens[: min(n, 500) - 1]).median() if n > 1 else pd.Timedelta(hours=1)
+            self.ib_high = self.intrabar["high"].to_numpy(np.float64)
+            self.ib_low = self.intrabar["low"].to_numpy(np.float64)
+            self.ib_start = ib_index.searchsorted(opens, side="left").astype(np.int64)
+            self.ib_end = ib_index.searchsorted(opens + bar, side="left").astype(np.int64)
 
 
 def build_pair_frame(
@@ -57,6 +70,7 @@ def build_pair_frame(
     context_tfs: list[str],
     atr_period: int = 14,
     atr_timeframe: str | None = None,
+    intrabar_timeframe: str | None = None,
 ) -> PairFrame:
     """Compute all features for one pair and align them to the execution bars.
 
@@ -99,6 +113,7 @@ def build_pair_frame(
         atr=exit_atr,
         features=_single_block(pd.concat(feature_cols, axis=1), np.float32),
         states=_single_block(pd.DataFrame(state_cols, index=exec_df.index), bool),
+        intrabar=data.frames[intrabar_timeframe][["high", "low"]] if intrabar_timeframe else None,
     )
 
 
@@ -145,6 +160,10 @@ class PairSplit:
     states: np.ndarray
     feature_cols: dict[str, int]
     state_cols: dict[str, int]
+    ib_high: np.ndarray = field(default_factory=lambda: np.empty(0))
+    ib_low: np.ndarray = field(default_factory=lambda: np.empty(0))
+    ib_start: np.ndarray | None = None
+    ib_end: np.ndarray | None = None
 
     def __len__(self) -> int:
         return len(self.index)
@@ -206,5 +225,9 @@ def make_dataset(frames: dict[str, PairFrame], conditions: list[Condition], peri
             states=frame.state_values[sel],
             feature_cols=frame.feature_cols,
             state_cols=frame.state_cols,
+            ib_high=frame.ib_high,
+            ib_low=frame.ib_low,
+            ib_start=frame.ib_start[sel],
+            ib_end=frame.ib_end[sel],
         )
     return Dataset(period=period, conditions=list(conditions), pairs=pairs)

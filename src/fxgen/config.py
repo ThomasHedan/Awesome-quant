@@ -15,6 +15,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG_PATH = PROJECT_ROOT / "config" / "default.yaml"
 
 Timeframe = Literal["H1", "H4", "D1"]
+IntrabarTimeframe = Literal["M1", "M5", "M15"]
 
 
 class _Strict(BaseModel):
@@ -99,6 +100,7 @@ class BacktestConfig(_Strict):
     exit_on_leaf_change: bool = False
     atr_period: int = Field(14, ge=2)
     atr_timeframe: Timeframe = "D1"
+    intrabar_timeframe: IntrabarTimeframe | None = None
     risk_per_trade_pct: float = Field(0.5, gt=0, le=5)
 
 

@@ -64,6 +64,7 @@ def compute_metrics(trades: pd.DataFrame, period: Period, risk_pct: float) -> di
             "n_trades": 0, "trades_per_year": 0.0, "win_rate": 0.0, "profit_factor": 0.0, "expectancy_r": 0.0,
             "total_r": 0.0, "sharpe": 0.0, "max_dd_r": 0.0, "max_dd_pct": 0.0, "return_pct": 0.0,
             "worst_day_pct": 0.0, "avg_bars_held": 0.0, "long_share": 0.0, "max_concurrent": 0,
+            "intrabar_resolved": 0,
         }
     ordered = trades.sort_values("exit_time")
     r = ordered["r_multiple"].to_numpy()
@@ -85,6 +86,7 @@ def compute_metrics(trades: pd.DataFrame, period: Period, risk_pct: float) -> di
         "avg_bars_held": float(ordered["bars_held"].mean()),
         "long_share": float((ordered["direction"] > 0).mean()),
         "max_concurrent": max_concurrent_positions(ordered),
+        "intrabar_resolved": int(ordered["intrabar_resolved"].sum()) if "intrabar_resolved" in ordered else 0,
     }
 
 
