@@ -130,19 +130,28 @@ def simulate_challenge(daily: pd.Series, traded: pd.Series, prop: PropFirmConfig
             "expected_fee_cost": ch.fee / p_pass if p_pass > 0 and ch.fee else None,
         })
         if funded_idx is not None:
-            outcome, _, final = run_phase(r[funded_idx] * risk, flags[funded_idx], None, prop.max_daily_loss_pct,
-                                          prop.max_total_drawdown_pct, trailing, 0)
-            survive = outcome == TIMEOUT
-            row["p_keep_funded"] = float(survive.mean())
-            row["p_pass_and_keep"] = p_pass * float(survive.mean())
-            row["median_funded_return_pct"] = float(np.median(final[survive])) if survive.any() else None
+            funded = run_funded(r[funded_idx] * risk, prop.max_daily_loss_pct, prop.max_total_drawdown_pct, trailing,
+                                ch.profit_split, ch.payout_every_days)
+            payouts = funded["payouts_pct"] / 100 * ch.account_size
+            refund = np.where(payouts > 0, ch.fee, 0.0) if ch.fee_refund else np.zeros_like(payouts)
+            value_if_funded = float((payouts + refund).mean())
+            row["p_keep_funded"] = float(funded["survived"].mean())
+            row["p_pass_and_keep"] = p_pass * row["p_keep_funded"]
+            row["p_any_payout"] = float((payouts > 0).mean())
+            row["mean_payouts_if_funded"] = float(payouts.mean())
+            row["expected_net_value"] = p_pass * value_if_funded - ch.fee
         rows.append(row)
 
-    best = max(rows, key=lambda x: (x["p_pass_challenge"], -x["risk_per_trade_pct"]))
+    by_value = funded_idx is not None and (ch.fee > 0 or any(x.get("mean_payouts_if_funded", 0) > 0 for x in rows))
+    if by_value:
+        best = max(rows, key=lambda x: (x["expected_net_value"], -x["risk_per_trade_pct"]))
+    else:
+        best = max(rows, key=lambda x: (x["p_pass_challenge"], -x["risk_per_trade_pct"]))
     return {
         "rules": {"phases": [p.model_dump() for p in ch.phases], "max_daily_loss_pct": prop.max_daily_loss_pct,
                   "max_total_drawdown_pct": prop.max_total_drawdown_pct, "drawdown_mode": ch.drawdown_mode,
-                  "funded_days": ch.funded_days},
+                  "funded_days": ch.funded_days, "fee": ch.fee, "account_size": ch.account_size,
+                  "profit_split": ch.profit_split, "payout_every_days": ch.payout_every_days, "fee_refund": ch.fee_refund},
         "history_days": int(r.size),
         "edge_haircut": ch.edge_haircut,
         "mean_daily_r_after_haircut": float(r.mean()),
@@ -150,4 +159,33 @@ def simulate_challenge(daily: pd.Series, traded: pd.Series, prop: PropFirmConfig
         "by_risk": rows,
         "best_risk_per_trade_pct": best["risk_per_trade_pct"],
         "best_p_pass": best["p_pass_challenge"],
+        "best_by": "expected net value" if by_value else "pass probability",
+        "best_expected_net_value": best.get("expected_net_value"),
     }
+
+
+def run_funded(pct: np.ndarray, daily_limit: float, dd_limit: float, trailing: bool, split: float,
+               payout_every: int) -> dict[str, np.ndarray]:
+    """Funded accounts: payouts of the trader's share every ``payout_every`` days until a loss rule is broken.
+
+    Each payout withdraws the profit since the last one, so the loss limits restart from the new balance.
+    """
+    n_sims, horizon = pct.shape
+    equity = np.zeros(n_sims)
+    level = np.zeros(n_sims)
+    peak = np.zeros(n_sims)
+    paid = np.zeros(n_sims)
+    alive = np.ones(n_sims, dtype=bool)
+    for d in range(horizon):
+        day = np.where(alive, pct[:, d], 0.0)
+        equity += day
+        peak = np.maximum(peak, equity)
+        floor = (peak if trailing else level) - dd_limit
+        alive &= ~((day <= -daily_limit) | (equity <= floor))
+        if (d + 1) % payout_every == 0:
+            gain = np.where(alive, equity - level, 0.0)
+            pay = np.maximum(gain, 0.0) * split
+            paid += pay
+            level = np.where(pay > 0, equity, level)
+            peak = np.where(pay > 0, equity, peak)
+    return {"payouts_pct": paid, "survived": alive}

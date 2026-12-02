@@ -11,7 +11,9 @@
   ``n_subperiods`` train slices are positive, scaled down otherwise.
 
 Too few trades in total or on any pair, or more than
-``max_trades_per_pair_year`` on average (not swing trading), gives exactly 0.
+``max_trades_per_pair_year`` on average (not swing trading), or an average move
+per trade under ``min_edge_to_cost`` round-trip costs (the edge would not survive
+real-world friction), gives exactly 0.
 """
 
 from __future__ import annotations
@@ -35,6 +37,12 @@ class FitnessResult:
     valid: bool
     components: dict[str, float] = field(default_factory=dict)
     reason: str = ""
+
+
+def edge_to_cost(trades: pd.DataFrame) -> float:
+    """Average absolute gross move per trade divided by the average round-trip cost (pips)."""
+    cost = float(trades["cost_pips"].abs().mean())
+    return float(trades["gross_pips"].abs().mean()) / cost if cost > 0 else float("inf")
 
 
 def pair_totals(result: BacktestResult) -> dict[str, float]:
@@ -72,6 +80,11 @@ def compute_fitness(tree: Tree, result: BacktestResult, period: Period, cfg: Fit
         per_year = len(trades) / len(counts) / years
         if per_year > cfg.max_trades_per_pair_year:
             return FitnessResult(0.0, portfolio_sharpe, False, reason=f"{per_year:.0f} trades/pair/year > {cfg.max_trades_per_pair_year:g}")
+
+    if cfg.min_edge_to_cost is not None:
+        ratio = edge_to_cost(trades)
+        if ratio < cfg.min_edge_to_cost:
+            return FitnessResult(0.0, portfolio_sharpe, False, reason=f"edge/cost {ratio:.1f} < {cfg.min_edge_to_cost:g}")
 
     totals = pair_totals(result)
     pair_stability = float(np.mean([v > 0 for v in totals.values()]))

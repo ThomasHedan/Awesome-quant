@@ -58,3 +58,29 @@ def test_trading_days_roll_weekends() -> None:
     trades = pd.DataFrame({"entry_time": pd.to_datetime(["2020-01-07 10:00", "2020-01-12 22:00"], utc=True)})
     flags = trading_days(trades, period)
     assert flags[flags].index.strftime("%Y-%m-%d").tolist() == ["2020-01-07", "2020-01-13"]
+
+
+def test_funded_payouts() -> None:
+    from fxgen.analysis.challenge import run_funded
+
+    steady = np.full((1, 20), 1.0)
+    out = run_funded(steady, daily_limit=5.0, dd_limit=10.0, trailing=False, split=0.8, payout_every=5)
+    assert out["payouts_pct"][0] == pytest.approx(16.0) and out["survived"][0]
+    crash = np.array([[2.0, 2.0, -6.0, 3.0, 3.0]])
+    out = run_funded(crash, 5.0, 10.0, False, 0.8, 5)
+    assert out["payouts_pct"][0] == 0 and not out["survived"][0]
+    after_payout = np.array([[3.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0, -1.0]])
+    out = run_funded(after_payout, 5.0, 4.5, False, 1.0, 1)
+    assert out["payouts_pct"][0] == pytest.approx(3.0) and not out["survived"][0], "limits restart from the new balance"
+
+
+def test_expected_net_value_picks_the_best_risk() -> None:
+    prop = PropFirmConfig()
+    ch = ChallengeConfig(n_sims=300, edge_haircut=0.0, risk_grid=[0.25, 1.0, 3.0], fee=500.0, account_size=100_000)
+    res = simulate_challenge(*_series(0.3), prop, seed=1, challenge=ch)
+    assert res["best_by"] == "expected net value"
+    rows = {r["risk_per_trade_pct"]: r for r in res["by_risk"]}
+    assert all("expected_net_value" in r and "mean_payouts_if_funded" in r for r in rows.values())
+    assert res["best_expected_net_value"] == max(r["expected_net_value"] for r in rows.values())
+    losing = simulate_challenge(*_series(-0.3), prop, seed=1, challenge=ch)
+    assert losing["best_expected_net_value"] == pytest.approx(-500, abs=60)

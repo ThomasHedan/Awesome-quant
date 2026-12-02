@@ -107,15 +107,18 @@ def lse_download(args: argparse.Namespace, default_pairs: list[str]) -> dict[str
 def challenge_table(res: dict[str, Any]) -> str:
     """Compact text table of a challenge simulation."""
     phases = [p["name"] for p in res["rules"]["phases"]]
-    head = ["risk %", *[f"pass {p}" for p in phases], "pass all", "fail day", "fail DD", "timeout", "days", "keep funded"]
+    head = ["risk %", *[f"pass {p}" for p in phases], "pass all", "fail day", "fail DD", "timeout", "days", "keep funded",
+            "payouts if funded", "net value"]
     lines = [" | ".join(head), " | ".join("---" for _ in head)]
     for r in res["by_risk"]:
         pct = lambda v: "-" if v is None else f"{100 * v:.0f}%"  # noqa: E731
         lines.append(" | ".join([f"{r['risk_per_trade_pct']:g}", *[pct(r[f"p_pass_{p}"]) for p in phases],
                                  pct(r["p_pass_challenge"]), pct(r["p_fail_daily_loss"]), pct(r["p_fail_drawdown"]),
                                  pct(r["p_timeout"]), "-" if r["median_days_to_pass"] is None else f"{r['median_days_to_pass']:.0f}",
-                                 pct(r.get("p_keep_funded"))]))
-    lines.append(f"\nbest risk per trade: {res['best_risk_per_trade_pct']:g}% "
+                                 pct(r.get("p_keep_funded")),
+                                 "-" if r.get("mean_payouts_if_funded") is None else f"{r['mean_payouts_if_funded']:,.0f}",
+                                 "-" if r.get("expected_net_value") is None else f"{r['expected_net_value']:,.0f}"]))
+    lines.append(f"\nbest risk per trade by {res['best_by']}: {res['best_risk_per_trade_pct']:g}% "
                  f"(pass {100 * res['best_p_pass']:.0f}%), {res['n_sims']} simulations on {res['history_days']} days, "
                  f"edge haircut {100 * res['edge_haircut']:.0f}%")
     return "\n".join(lines) + "\n"

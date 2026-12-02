@@ -196,13 +196,15 @@ async function drawEquity(id) {
 function challengeTable(r) {
   const phases = r.rules.phases.map((p) => p.name);
   const best = r.best_risk_per_trade_pct;
-  const head = `<tr><th>risque %</th>${phases.map((p) => `<th>${esc(p)}</th>`).join("")}<th>réussite</th><th>échec jour</th><th>échec DD</th><th>temps</th><th>jours</th><th>compte gardé</th></tr>`;
+  const head = `<tr><th>risque %</th>${phases.map((p) => `<th>${esc(p)}</th>`).join("")}<th>réussite</th><th>échec jour</th><th>échec DD</th><th>temps</th><th>jours</th><th>compte gardé</th><th>versements</th><th>valeur nette</th></tr>`;
   const rows = r.by_risk.map((x) => `<tr${x.risk_per_trade_pct === best ? ' class="selected"' : ""}><td>${x.risk_per_trade_pct}${x.risk_per_trade_pct === best ? " ★" : ""}</td>
     ${phases.map((p) => `<td>${pct(x[`p_pass_${p}`])}</td>`).join("")}<td><b>${pct(x.p_pass_challenge)}</b></td>
     <td>${pct(x.p_fail_daily_loss)}</td><td>${pct(x.p_fail_drawdown)}</td><td>${pct(x.p_timeout)}</td>
-    <td>${fmt(x.median_days_to_pass, 0)}</td><td>${pct(x.p_keep_funded)}</td></tr>`).join("");
+    <td>${fmt(x.median_days_to_pass, 0)}</td><td>${pct(x.p_keep_funded)}</td>
+    <td>${fmt(x.mean_payouts_if_funded, 0)}</td><td><b>${fmt(x.expected_net_value, 0)}</b></td></tr>`).join("");
   return `<h3>Challenge prop firm</h3><div class="scroll"><table>${head}${rows}</table></div>
-    <p class="muted small">${r.n_sims} simulations sur ${r.history_days} jours (train + validation), décote de l'edge ${pct(r.edge_haircut)}.</p>`;
+    <p class="muted small">${r.n_sims} simulations sur ${r.history_days} jours (train + validation), décote de l'edge ${pct(r.edge_haircut)},
+    compte ${fmt(r.rules.account_size, 0)}, frais ${fmt(r.rules.fee, 0)}, part ${pct(r.rules.profit_split)}. ★ = meilleur par ${r.best_by === "expected net value" ? "valeur nette" : "taux de réussite"}.</p>`;
 }
 
 // ---------- portfolio ----------

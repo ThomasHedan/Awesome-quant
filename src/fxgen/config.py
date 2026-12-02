@@ -132,6 +132,7 @@ class FitnessConfig(_Strict):
     min_trades_total: int = Field(150, ge=1)
     min_trades_per_pair: int = Field(10, ge=0)
     max_trades_per_pair_year: float | None = Field(100, gt=0)
+    min_edge_to_cost: float | None = Field(3.0, gt=0)
     complexity_penalty: float = Field(0.02, ge=0)
     max_pair_pnl_share: float = Field(0.4, gt=0, le=1)
     n_subperiods: int = Field(4, ge=1)
@@ -203,8 +204,12 @@ class ChallengeConfig(_Strict):
     ])
     drawdown_mode: Literal["static", "trailing"] = "static"
     no_limit_cap_days: int = Field(365, ge=20)
-    funded_days: int = Field(120, ge=0)
+    funded_days: int = Field(250, ge=0)
     fee: float = Field(0.0, ge=0)
+    account_size: float = Field(100_000, gt=0)
+    profit_split: float = Field(0.8, gt=0, le=1)
+    payout_every_days: int = Field(21, ge=1)
+    fee_refund: bool = True
     risk_grid: list[float] = Field(default_factory=lambda: [0.25, 0.5, 0.75, 1.0, 1.5, 2.0])
     n_sims: int = Field(5000, ge=100)
     block_days: int = Field(5, ge=1)

@@ -53,12 +53,13 @@ def test_mutation_changes_tree() -> None:
     assert changed >= 28
 
 
-def _result(per_pair_r: dict[str, list[float]]) -> BacktestResult:
+def _result(per_pair_r: dict[str, list[float]], move_pips: float = 20.0) -> BacktestResult:
     rows = []
     per_pair = {}
     for k, (pair, rs) in enumerate(per_pair_r.items()):
         times = pd.date_range("2020-01-06", periods=len(rs), freq="3B", tz="UTC") + pd.Timedelta(hours=k)
-        rows.append(pd.DataFrame({"pair": pair, "exit_time": times, "r_multiple": rs, "bars_held": 5, "direction": 1}))
+        rows.append(pd.DataFrame({"pair": pair, "exit_time": times, "r_multiple": rs, "bars_held": 5, "direction": 1,
+                                  "gross_pips": move_pips, "cost_pips": 1.0}))
         per_pair[pair] = {"n_trades": len(rs), "total_r": float(sum(rs))}
     trades = pd.concat(rows, ignore_index=True).sort_values("exit_time", ignore_index=True)
     return BacktestResult(trades=trades, metrics={}, per_pair=per_pair)
@@ -71,6 +72,14 @@ def test_fitness_minimum_trades_gives_zero() -> None:
     assert res.value > 0
     res = compute_fitness(tree, _result({"A": [1.0] * 60, "B": [1.0] * 3}), PERIOD, cfg)
     assert res.value == 0 and not res.valid
+
+
+def test_fitness_rejects_moves_too_small_for_costs() -> None:
+    cfg = FitnessConfig(min_trades_total=10, min_trades_per_pair=1, n_subperiods=1, min_positive_subperiods=0)
+    tree = Node("a", Leaf(Action.LONG), Leaf(Action.SHORT))
+    assert compute_fitness(tree, _result({"A": [0.5] * 30}, move_pips=20), PERIOD, cfg).valid
+    small = compute_fitness(tree, _result({"A": [0.5] * 30}, move_pips=2), PERIOD, cfg)
+    assert not small.valid and "edge/cost" in small.reason
 
 
 def test_fitness_penalises_single_pair_dependence_and_complexity() -> None:

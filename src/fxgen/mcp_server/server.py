@@ -501,15 +501,19 @@ def simulate_challenge(
     risk_grid: Annotated[list[float] | None, Field(default=None, min_length=1, max_length=12)] = None,
     edge_haircut: Annotated[float | None, Field(default=None, ge=0, le=1)] = None,
     fee: Annotated[float | None, Field(default=None, ge=0)] = None,
+    account_size: Annotated[float | None, Field(default=None, gt=0)] = None,
+    profit_split: Annotated[float | None, Field(default=None, gt=0, le=1)] = None,
 ) -> dict[str, Any]:
     """Prop-firm challenge simulator for a tree or a portfolio: probability to pass each phase and the whole
-    challenge, failure causes, days to pass and funded-account survival, for each risk per trade. Uses train +
+    challenge, failure causes, days to pass, funded survival, payouts and expected net value (fees included),
+    for each risk per trade. Uses train +
     validation days only. Omitted rules come from prop_firm.challenge in the config."""
     if (tree_id is None) == (portfolio_id is None):
         raise ConfigError("give exactly one of tree_id or portfolio_id")
     base = base_config().prop_firm.challenge
     update: dict[str, Any] = {k: v for k, v in {"drawdown_mode": drawdown_mode, "risk_grid": risk_grid,
-                                               "edge_haircut": edge_haircut, "fee": fee}.items() if v is not None}
+                                               "edge_haircut": edge_haircut, "fee": fee, "account_size": account_size,
+                                               "profit_split": profit_split}.items() if v is not None}
     if profit_targets_pct is not None or max_days is not None:
         targets = profit_targets_pct or [p.profit_target_pct for p in base.phases]
         update["phases"] = [{"name": f"phase {i + 1}", "profit_target_pct": t, "max_days": max_days,

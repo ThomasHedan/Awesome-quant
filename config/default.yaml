@@ -91,6 +91,7 @@ fitness:
   min_trades_total: 150
   min_trades_per_pair: 10
   max_trades_per_pair_year: 100  # swing trading: above this the tree is rejected (null to disable)
+  min_edge_to_cost: 3.0         # average move per trade must be at least 3 round-trip costs (null to disable)
   complexity_penalty: 0.02      # per node
   max_pair_pnl_share: 0.4       # above this, the result depends on one pair
   n_subperiods: 4
@@ -140,8 +141,12 @@ prop_firm:
       - {name: phase 2, profit_target_pct: 5.0, max_days: null, min_trading_days: 4}
     drawdown_mode: static         # static (from the initial balance) or trailing (from the equity peak)
     no_limit_cap_days: 365        # a phase without max_days is counted as failed after this many days
-    funded_days: 120              # survival of the funded account after passing
-    fee: 0                        # challenge price, for the expected cost
+    funded_days: 250              # funded period simulated after passing (business days, ~1 year)
+    fee: 0                        # challenge price (same currency as account_size)
+    account_size: 100000
+    profit_split: 0.8             # your share of the funded profits
+    payout_every_days: 21         # payout frequency (business days)
+    fee_refund: true              # fee refunded with the first payout
     risk_grid: [0.25, 0.5, 0.75, 1.0, 1.5, 2.0]   # risk per trade (%) to compare
     n_sims: 5000
     block_days: 5                 # bootstrap blocks keep losing streaks

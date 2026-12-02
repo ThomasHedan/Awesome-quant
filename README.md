@@ -82,7 +82,7 @@ data:
 | `conditions` | percentiles, redondance (\|corr\| > 0.9), filtres : `families`, `exclude_features`, `include_conditions`, `exclude_conditions` (globs, ex. `"D1.*"`, `"*:cross_*@*"`) |
 | `tree`, `ga` | profondeur max, population, générations, tournoi, crossover, mutation, élitisme, niching, `n_jobs`, `target_style` (type visé) et `style_strength` |
 | `backtest`, `costs` | stop/TP en ATR (`atr_timeframe: D1`), sortie temporelle ou au changement de branche, risque par trade, `intrabar_timeframe` (M1/M5/M15 : départage stop/TP dans une même bougie) ; spread par paire, commission, swap |
-| `fitness` | trades min/max, pénalité de complexité, dépendance à une paire ou à une période |
+| `fitness` | trades min/max, mouvement moyen ≥ `min_edge_to_cost` × coût, pénalité de complexité, dépendance à une paire ou à une période |
 | `validation` | walk-forward, permutation, sensibilité, Monte Carlo, `stress`, `dsr_min`, `unseen_pairs`, candidats, finalistes |
 | `prop_firm` | DD max, perte journalière max, risque minimal exigé ; `challenge` : phases (objectif, durée, jours tradés min), DD fixe ou suiveur, frais, grille de risque, décote de l'edge |
 | `portfolio` | nombre de stratégies, corrélation max, critère, quota par type, pondération |
@@ -163,13 +163,15 @@ data:
 challenges à partir des journées du train et de la validation, tirées par blocs de 5 jours.
 
 **Règles** : objectifs des phases (8 % puis 5 % par défaut), perte journalière max, DD max (fixe ou
-suiveur), jours tradés minimum, durée limite, puis période de compte financé.
+suiveur), jours tradés minimum, durée limite, puis un an de compte financé avec versements (part des profits,
+fréquence, remboursement des frais).
 
 **Résultat, pour chaque risque par trade** :
 - probabilité de réussir chaque phase et le challenge complet ;
 - cause des échecs (perte journalière, DD, temps) ;
 - jours médians pour réussir ;
-- coût attendu en frais ;
+- versements attendus et **valeur nette attendue** par tentative (P(réussite) × versements − frais), le
+  critère qui choisit le meilleur risque dès que des frais ou des versements sont renseignés ;
 - probabilité de garder le compte financé.
 
 Le meilleur risque est indiqué.
