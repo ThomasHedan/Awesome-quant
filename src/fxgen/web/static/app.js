@@ -104,6 +104,7 @@ async function showTree(id) {
     <pre>${esc(tree.rules)}</pre>
     <h3>Performance</h3><div class="scroll">${table}</div>
     <h3>Robustesse</h3><div>${checks || '<span class="muted">aucun rapport</span>'}</div>
+    ${regimeTable(robust.regimes, robust.stress)}
     <h3>Graphique</h3>
     <div class="toolbar">
       <select id="ch-pair">${pairs.map((p) => `<option>${p}</option>`).join("")}</select>
@@ -133,6 +134,15 @@ async function showTree(id) {
     $("#a-out").innerHTML = challengeTable(await api("/api/challenge", { tree_id: id }));
   }));
   await Promise.all([drawPrice(id), drawEquity(id)]);
+}
+
+function regimeTable(regimes, stress) {
+  const rows = Object.entries(regimes || {}).flatMap(([dim, groups]) => Object.entries(groups).map(([name, g]) =>
+    `<tr><td>${esc(dim)} : ${esc(name)}</td><td>${g.n_trades}</td><td>${fmt(g.expectancy_r)}</td><td>${pct(g.win_rate)}</td><td>${fmt(g.total_r, 1)}</td></tr>`));
+  const st = Object.entries(stress || {}).map(([k, v]) => `<span class="pill">${esc(k)} ${fmt(v)}</span>`).join("");
+  if (!rows.length && !st) return "";
+  return `<h3>Régimes à l'entrée et stress</h3><div>${st}</div>${rows.length ? `<div class="scroll"><table>
+    <tr><th>régime</th><th>trades</th><th>espérance R</th><th>réussite</th><th>total R</th></tr>${rows.join("")}</table></div>` : ""}`;
 }
 
 function barTime(times, t) {

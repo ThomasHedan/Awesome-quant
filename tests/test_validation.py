@@ -123,7 +123,10 @@ def test_sensitivity_and_walkforward(ws: Workspace, session_cfg: Config) -> None
 def test_battery_report(ws: Workspace, session_cfg: Config) -> None:
     report = run_robustness(_tree(ws), ws, session_cfg, TrialContext(n_trials=50), train_fitness=0.5)
     out = report.to_dict()
-    assert set(report.checks) == {"validation_positive", "dsr_train", "walkforward", "sensitivity", "montecarlo", "daily_loss"}
+    assert set(report.checks) == {"validation_positive", "dsr_train", "walkforward", "sensitivity", "montecarlo",
+                                  "daily_loss", "stress"}
+    assert "costs_x2_sharpe" in out["stress"] and "delay_1_bar_sharpe" in out["stress"]
+    assert set(out["regimes"]) == {"trend", "volatility"}
     assert out["prop_firm"]["max_concurrent"] >= 1
     assert set(out["dsr"]) == {"train", "validation"} and "survives" in out
 

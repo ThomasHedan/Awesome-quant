@@ -116,6 +116,10 @@ validation:
   montecarlo:
     n_sims: 1000
     confidence: 0.95
+  stress:                       # validation re-run under harsher conditions; Sharpe must stay above min_sharpe
+    cost_multiplier: 2.0        # spread and commission doubled
+    delay_bars: 1               # every order one bar late
+    min_sharpe: 0.0
   dsr_min: 0.95                 # deflated Sharpe on train, given every tree tried so far
   # Pairs kept out of the whole search (GA, thresholds, validation): a survivor must also make money on
   # them over train + validation. Example: [AUDJPY, EURCHF, NZDUSD]. Empty = off.

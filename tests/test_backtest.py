@@ -209,3 +209,21 @@ def test_workspace_with_intrabar_data(tmp_path: Path) -> None:
     rules = ExitRules(0.03, 0.03, None, False)
     result = run_backtest(tree, ws.tree_dataset(tree, ws.train), rules, cfg.costs, 0.5)
     assert result.trades["intrabar_resolved"].any()
+
+
+def test_stress_options_and_regime_tags(cfg: Config) -> None:
+    ws = build_workspace(cfg)
+    tree = Node("D1.dist_ema50>0", Leaf(Action.LONG), Leaf(Action.SHORT))
+    ds = ws.tree_dataset(tree, ws.train)
+    base = run_backtest(tree, ds, ws.rules, cfg.costs, 0.5)
+    costly = run_backtest(tree, ds, ws.rules, cfg.costs, 0.5, cost_multiplier=2.0)
+    late = run_backtest(tree, ds, ws.rules, cfg.costs, 0.5, delay_bars=1)
+    assert len(costly.trades) == len(base.trades)
+    extra = costly.trades["cost_pips"].to_numpy() - base.trades["cost_pips"].to_numpy()
+    assert (extra > 0).all(), "spread and commission are paid twice"
+    assert costly.metrics["total_r"] < base.metrics["total_r"]
+    first = base.trades.sort_values("entry_time").groupby("pair")["entry_time"].first()
+    late_first = late.trades.sort_values("entry_time").groupby("pair")["entry_time"].first()
+    assert (late_first >= first).all()
+    assert set(base.trades["regime_trend"].dropna()) <= {"trend", "range"}
+    assert set(base.trades["regime_volatility"].dropna()) <= {"high", "low"}

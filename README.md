@@ -82,7 +82,7 @@ data:
 | `tree`, `ga` | profondeur max, population, générations, tournoi, crossover, mutation, élitisme, niching, `n_jobs`, `target_style` (type visé) et `style_strength` |
 | `backtest`, `costs` | stop/TP en ATR (`atr_timeframe: D1`), sortie temporelle ou au changement de branche, risque par trade, `intrabar_timeframe` (M1/M5/M15 : départage stop/TP dans une même bougie) ; spread par paire, commission, swap |
 | `fitness` | trades min/max, pénalité de complexité, dépendance à une paire ou à une période |
-| `validation` | walk-forward, permutation, sensibilité, Monte Carlo, `dsr_min`, `unseen_pairs`, candidats, finalistes |
+| `validation` | walk-forward, permutation, sensibilité, Monte Carlo, `stress`, `dsr_min`, `unseen_pairs`, candidats, finalistes |
 | `prop_firm` | DD max, perte journalière max, risque minimal exigé ; `challenge` : phases (objectif, durée, jours tradés min), DD fixe ou suiveur, frais, grille de risque, décote de l'edge |
 | `portfolio` | nombre de stratégies, corrélation max, critère, quota par type, pondération |
 
@@ -103,6 +103,7 @@ data:
 - walk-forward majoritairement positif ;
 - sensibilité : percentiles ±5 et sorties ×0,8 / ×1,2 gardent au moins 50 % du Sharpe ;
 - Monte Carlo (DD à 95 %) et perte journalière compatibles avec la prop firm ;
+- stress : la validation reste rentable avec des coûts doublés et avec une exécution retardée d'une bougie ;
 - permutation ;
 - paires inédites, si `validation.unseen_pairs` est renseigné.
 
@@ -133,6 +134,8 @@ data:
 | mean reversion | contre un excès (RSI très bas, prix loin de sa moyenne), pour un retour à la moyenne |
 | reversal | contre la tendance établie, mais seulement après un déclencheur (croisement, pattern, oscillateur qui repasse un niveau) |
 
+- **Régimes** : chaque trade est marqué selon le marché à son entrée (tendance ou range via l'ADX D1, volatilité
+  haute ou basse via le rang d'ATR D1). Le rapport et l'app montrent l'espérance par régime.
 - **Identifier** (`classify`, `classify_strategy`) : les règles de l'arbre (indicateurs utilisés, dans le sens
   du mouvement ou contre lui) et le comportement des trades (entrées dans ou contre le mouvement de la veille
   et des 5 derniers jours). Une étiquette `mixed` signale une logique sans type dominant.

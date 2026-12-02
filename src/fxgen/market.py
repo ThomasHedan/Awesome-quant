@@ -99,6 +99,7 @@ def build_pair_frame(
         feature_cols.append(native.astype("float32"))
         state_cols.update({c: state_frame[c].fillna(0.0).to_numpy() > 0.5 for c in state_frame.columns})
 
+    feature_cols.append(_regime_columns(data, execution_tf, exec_df.index))
     decision_times = exec_df.index + duration(execution_tf)
     for rule in CALENDAR_RULES:
         state_cols[f"{execution_tf}.cal:{rule.name}"] = rule.evaluate(decision_times)
@@ -115,6 +116,17 @@ def build_pair_frame(
         states=_single_block(pd.DataFrame(state_cols, index=exec_df.index), bool),
         intrabar=data.frames[intrabar_timeframe][["high", "low"]] if intrabar_timeframe else None,
     )
+
+
+def _regime_columns(data: PairData, execution_tf: str, index: pd.DatetimeIndex) -> pd.DataFrame:
+    """D1 ADX(14) and ATR rank used to tag trades by regime (always computed, never conditions)."""
+    tf = "D1" if "D1" in data.frames else execution_tf
+    d1 = data.frames[tf]
+    regimes = pd.DataFrame({"REGIME.adx14": core.dmi(d1, 14)[2],
+                            "REGIME.atr_rank": core.percentrank(core.atr(d1, 14), 250)}, index=d1.index)
+    if tf != execution_tf:
+        regimes = align_to_execution(regimes, tf, index, execution_tf)
+    return regimes.astype("float32")
 
 
 def _single_block(df: pd.DataFrame, dtype: type) -> pd.DataFrame:

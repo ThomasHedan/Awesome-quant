@@ -166,11 +166,20 @@ class MonteCarloConfig(_Strict):
     confidence: float = Field(0.95, gt=0.5, lt=1)
 
 
+class StressConfig(_Strict):
+    """Validation re-run with doubled costs and late execution; both must stay profitable."""
+
+    cost_multiplier: float = Field(2.0, ge=1)
+    delay_bars: int = Field(1, ge=0)
+    min_sharpe: float = 0.0
+
+
 class ValidationConfig(_Strict):
     walkforward: WalkForwardConfig = WalkForwardConfig()
     permutation: PermutationConfig = PermutationConfig()
     sensitivity: SensitivityConfig = SensitivityConfig()
     montecarlo: MonteCarloConfig = MonteCarloConfig()
+    stress: StressConfig = StressConfig()
     dsr_min: float = Field(0.95, gt=0, lt=1)
     unseen_pairs: list[str] = Field(default_factory=list)
     unseen_min_sharpe: float = 0.0

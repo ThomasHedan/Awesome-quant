@@ -247,6 +247,8 @@ def get_robustness(tree_id: TreeId, run_id: RunId = None) -> dict[str, Any]:
         "sensitivity": _round({k: report["sensitivity"][k] for k in ("base_sharpe", "worst_sharpe", "median_ratio", "worst_ratio", "passed")}),
         "montecarlo": _round(report["montecarlo"]),
         "unseen_pairs": _round(report.get("unseen") or {}),
+        "stress": _round(report.get("stress") or {}),
+        "regimes": _round(report.get("regimes") or {}),
         "prop_firm": _round(report.get("prop_firm") or {}),
         "permutation": _round({k: perm.get(k) for k in ("real_best", "permuted_best", "p_value", "tree_p_value", "z_score")}) if perm else None,
         "run_walkforward_process": _round(_json(st.get_run(rid).get("walkforward_json"))),

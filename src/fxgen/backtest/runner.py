@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from fxgen.backtest.engine import TRADE_COLUMNS, ExitRules, simulate_pair
@@ -29,6 +30,21 @@ class BacktestResult:
         return daily_r(self.trades, dataset.period)
 
 
+REGIME_FEATURES = {"trend": ("REGIME.adx14", 25.0, "trend", "range"),
+                   "volatility": ("REGIME.atr_rank", 50.0, "high", "low")}
+
+
+def _tag_regimes(trades: pd.DataFrame, data: Any) -> None:
+    decision = data.index.get_indexer(trades["entry_time"]) - 1
+    for name, (column, level, above, below) in REGIME_FEATURES.items():
+        col = data.feature_cols.get(column)
+        if col is None:
+            continue
+        values = data.features[np.clip(decision, 0, None), col]
+        tag = np.where(np.isnan(values), None, np.where(values > level, above, below))
+        trades[f"regime_{name}"] = tag
+
+
 def run_backtest(
     tree: Tree,
     dataset: Dataset,
@@ -36,15 +52,34 @@ def run_backtest(
     costs: CostsConfig,
     risk_pct: float,
     pairs: list[str] | None = None,
+    delay_bars: int = 0,
+    cost_multiplier: float = 1.0,
 ) -> BacktestResult:
-    """Evaluate ``tree`` on each pair, simulate trades, aggregate metrics."""
+    """Evaluate ``tree`` on each pair, simulate trades, aggregate metrics.
+
+    ``delay_bars`` postpones every decision (stress test of late execution);
+    ``cost_multiplier`` scales spread and commission (swap unchanged). Each
+    trade is tagged with the market regime at its decision bar when the D1
+    ADX(14) and ATR rank features are available.
+    """
+    if cost_multiplier != 1.0:
+        costs = costs.model_copy(update={
+            "commission_pips_round_turn": costs.commission_pips_round_turn * cost_multiplier,
+            "default_spread_pips": costs.default_spread_pips * cost_multiplier,
+            "spread_pips": {p: v * cost_multiplier for p, v in costs.spread_pips.items()},
+        })
     frames: list[pd.DataFrame] = []
     per_pair: dict[str, dict[str, Any]] = {}
     for pair, data in dataset.pairs.items():
         if pairs is not None and pair not in pairs:
             continue
         action, leaf = evaluate(tree, dataset.lookup(data), len(data))
+        if delay_bars > 0:
+            action = np.concatenate([np.zeros(delay_bars, dtype=action.dtype), action[:-delay_bars]])
+            leaf = np.concatenate([np.full(delay_bars, leaf[0], dtype=leaf.dtype), leaf[:-delay_bars]])
         trades = simulate_pair(data, action, leaf, rules, costs)
+        if not trades.empty:
+            _tag_regimes(trades, data)
         per_pair[pair] = compute_metrics(trades, dataset.period, risk_pct)
         if not trades.empty:
             frames.append(trades)

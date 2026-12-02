@@ -72,6 +72,21 @@
 {% for k, v in rb.montecarlo.items() %}<tr><td>{{ k }}</td><td>{{ v | fmt }}</td></tr>{% endfor %}
 </table></div>
 
+{% if rb.stress %}
+<h2>Stress tests (validation)</h2>
+<div class="scroll"><table><tr><th>scenario</th><th>Sharpe</th></tr>
+{% for k, v in rb.stress.items() %}<tr><td>{{ k }}</td><td>{{ v | fmt }}</td></tr>{% endfor %}
+</table></div>
+{% endif %}
+
+{% if rb.regimes %}
+<h2>Market regimes at entry (train + validation)</h2>
+<div class="scroll"><table><tr><th>regime</th><th>trades</th><th>expectancy R</th><th>win rate</th><th>total R</th></tr>
+{% for dim, groups in rb.regimes.items() %}{% for name, g in groups.items() %}
+<tr><td>{{ dim }}: {{ name }}</td><td>{{ g.n_trades | fmt }}</td><td>{{ g.expectancy_r | fmt }}</td><td>{{ g.win_rate | fmt }}</td><td>{{ g.total_r | fmt }}</td></tr>
+{% endfor %}{% endfor %}</table></div>
+{% endif %}
+
 {% if rb.prop_firm %}
 <h2>Prop firm (train + validation)</h2>
 <div class="scroll"><table>

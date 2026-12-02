@@ -37,6 +37,8 @@ class RobustnessReport:
     montecarlo: dict[str, Any] = field(default_factory=dict)
     prop_firm: dict[str, Any] = field(default_factory=dict)
     unseen: dict[str, Any] = field(default_factory=dict)
+    stress: dict[str, Any] = field(default_factory=dict)
+    regimes: dict[str, Any] = field(default_factory=dict)
     permutation: dict[str, Any] = field(default_factory=dict)
     checks: dict[str, bool] = field(default_factory=dict)
 
@@ -46,6 +48,21 @@ class RobustnessReport:
 
     def to_dict(self) -> dict[str, Any]:
         return {**asdict(self), "survives": self.survives}
+
+
+def regime_table(trades: Any) -> dict[str, Any]:
+    """Trades, expectancy and win rate per market regime at entry (train + validation)."""
+    out: dict[str, Any] = {}
+    for column in ("regime_trend", "regime_volatility"):
+        if column not in trades or trades[column].isna().all():
+            continue
+        groups = trades.dropna(subset=[column]).groupby(column)["r_multiple"]
+        out[column.removeprefix("regime_")] = {
+            str(k): {"n_trades": int(g.size), "expectancy_r": float(g.mean()), "win_rate": float((g > 0).mean()),
+                     "total_r": float(g.sum())}
+            for k, g in groups
+        }
+    return out
 
 
 def run_robustness(tree: Tree, ws: Workspace, cfg: Config, context: TrialContext, train_fitness: float) -> RobustnessReport:
@@ -68,6 +85,17 @@ def run_robustness(tree: Tree, ws: Workspace, cfg: Config, context: TrialContext
     report.montecarlo = mc.to_dict()
     prop = prop_firm_limits(trades, full, cfg.prop_firm)
     report.prop_firm = prop.to_dict()
+
+    stress_cfg = cfg.validation.stress
+    validation_ds = ws.tree_dataset(tree, ws.period("validation"))
+    costly = run_backtest(tree, validation_ds, ws.rules, cfg.costs, risk, cost_multiplier=stress_cfg.cost_multiplier)
+    late = run_backtest(tree, validation_ds, ws.rules, cfg.costs, risk, delay_bars=stress_cfg.delay_bars)
+    report.stress = {"base_sharpe": report.dsr["validation"]["sharpe_annual"],
+                     f"costs_x{stress_cfg.cost_multiplier:g}_sharpe": costly.metrics["sharpe"],
+                     f"delay_{stress_cfg.delay_bars}_bar_sharpe": late.metrics["sharpe"]}
+    report.checks["stress"] = (costly.metrics["sharpe"] > stress_cfg.min_sharpe
+                               and late.metrics["sharpe"] > stress_cfg.min_sharpe)
+    report.regimes = regime_table(trades)
 
     if cfg.validation.unseen_pairs:
         held = run_backtest(tree, ws.tree_dataset(tree, full, "unseen"), ws.rules, cfg.costs, risk)
