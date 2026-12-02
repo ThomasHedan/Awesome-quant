@@ -103,7 +103,7 @@ def export_multicharts(ws: Workspace, tree: Tree, tree_id: str, period: Period, 
     cfg, rules = ws.cfg, ws.rules
     exec_tf = cfg.data.execution_timeframe
     bar = duration(exec_tf)
-    dataset = ws.tree_dataset(tree, period)
+    dataset = ws.tree_dataset(tree, period, "all")
     files: list[str] = []
     for pair, data in dataset.pairs.items():
         action, leaf = evaluate(tree, dataset.lookup(data), len(data))

@@ -40,7 +40,7 @@ def run_sensitivity(tree: Tree, ws: Workspace, period: Period, cfg: Config) -> S
     for shift in (-sens.percentile_shift, sens.percentile_shift):
         shifted_all = []
         for i, cond in enumerate(base_conditions):
-            moved = shifted_percentile(cond, ws.frames, ws.train, shift)
+            moved = shifted_percentile(cond, ws.frames_for("research"), ws.train, shift)
             shifted_all.append(moved or cond)
             if moved is None:
                 continue

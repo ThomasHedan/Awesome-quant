@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import gc
 import json
+from datetime import UTC, datetime
 import logging
 from collections.abc import Callable
 from pathlib import Path
@@ -19,6 +20,7 @@ import pandas as pd
 from fxgen.analysis.challenge import daily_series, simulate_challenge
 from fxgen.analysis.classify import TARGET_STYLES, classify, style_purity
 from fxgen.analysis.portfolio import build_portfolio
+from fxgen.analysis.stability import run_stability
 from fxgen.backtest.metrics import daily_r, per_year
 from fxgen.backtest.runner import BacktestResult, run_backtest
 from fxgen.conditions.builder import Condition
@@ -238,6 +240,23 @@ def run_campaign(
     return summary
 
 
+def run_stability_study(cfg: Config, store: Store, n_seeds: int = 5, top_n: int = 10,
+                        progress: Progress | None = None) -> dict[str, Any]:
+    """Multi-seed GA study on train; its trees count as trials. Writes output/stability/<stamp>.json."""
+    notify = progress or (lambda stage, info: None)
+    ws = get_workspace(cfg)
+
+    def on_seed(k: int, evo: EvolutionResult) -> None:
+        store.log_trials(None, "ga", evo.n_trials, note=f"stability seed {k}")
+        notify("stability", {"seed": k + 1, "of": n_seeds})
+
+    result = run_stability(ws, n_seeds, top_n, on_seed=on_seed)
+    path = cfg.resolve(cfg.storage.output_dir) / "stability" / f"stability_{datetime.now(UTC):%Y%m%d_%H%M%S}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(result, indent=2, default=str))
+    return {**result, "path": str(path)}
+
+
 def write_rankings(store: Store, cfg: Config, run_id: str) -> tuple[Path, Path]:
     df = ranking_frame(store.ranking_rows(run_id), sort_by="validation_dsr")
     return write_ranking(df, output_dir(cfg, run_id))
@@ -441,13 +460,13 @@ def manual_backtest(
     tid = save_tree(store, ws, tree)
     if split == "holdout":
         full = backtest_holdout(ws, tree, store, run_id, "manual")
-        result = full if not pairs else run_backtest(tree, ws.tree_dataset(tree, ws.period("holdout", allow_holdout=True)),
+        result = full if not pairs else run_backtest(tree, ws.tree_dataset(tree, ws.period("holdout", allow_holdout=True), "all"),
                                                      ws.rules, cfg.costs, cfg.backtest.risk_per_trade_pct, pairs)
         period = ws.period("holdout", allow_holdout=True)
     else:
         store.log_trials(run_id, "manual", 1, note=f"{tid} on {split}")
         period = ws.period(split)  # type: ignore[arg-type]
-        result = run_backtest(tree, ws.tree_dataset(tree, period), ws.rules, cfg.costs, cfg.backtest.risk_per_trade_pct, pairs)
+        result = run_backtest(tree, ws.tree_dataset(tree, period, "all"), ws.rules, cfg.costs, cfg.backtest.risk_per_trade_pct, pairs)
     n_trials = store.total_trials()
     dsr = deflated_sharpe(daily_r(result.trades, period), n_trials).to_dict()
     store_backtest(store, run_id, tid, f"manual_{split}", result, cfg.backtest.risk_per_trade_pct, dsr=dsr["dsr"])

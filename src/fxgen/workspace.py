@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 from fnmatch import fnmatch
 from dataclasses import dataclass, field
+from typing import Literal
 
 from fxgen.backtest.engine import ExitRules
 from fxgen.conditions.builder import Condition, generate_candidates, parse_condition_id
@@ -25,6 +26,8 @@ from fxgen.market import Dataset, PairFrame, build_pair_frame, is_available, mak
 from fxgen.tree.node import Tree, conditions_used
 
 logger = logging.getLogger(__name__)
+
+PairSet = Literal["research", "unseen", "all"]
 
 
 @dataclass
@@ -47,8 +50,15 @@ class Workspace:
     def period(self, split: Split, allow_holdout: bool = False) -> Period:
         return split_period(self.cfg.splits, split, allow_holdout=allow_holdout)
 
-    def dataset(self, period: Period, conditions: list[Condition] | None = None) -> Dataset:
-        return make_dataset(self.frames, conditions if conditions is not None else self.conditions, period)
+    def frames_for(self, pairs: PairSet) -> dict[str, PairFrame]:
+        """``research`` (default everywhere), ``unseen`` (held-out pairs) or ``all``."""
+        if pairs == "all":
+            return self.frames
+        keep = set(self.cfg.research_pairs)
+        return {p: f for p, f in self.frames.items() if (p in keep) == (pairs == "research")}
+
+    def dataset(self, period: Period, conditions: list[Condition] | None = None, pairs: PairSet = "research") -> Dataset:
+        return make_dataset(self.frames_for(pairs), conditions if conditions is not None else self.conditions, period)
 
     def split_dataset(self, split: Split, allow_holdout: bool = False) -> Dataset:
         return self.dataset(self.period(split, allow_holdout))
@@ -62,15 +72,15 @@ class Workspace:
             parsed = parse_condition_id(cid, self.features)
             if not all(is_available(f, parsed) for f in self.frames.values()):
                 raise TreeError(f"condition {cid!r} cannot be evaluated on this data (missing feature or volume)")
-            self._extra[cid] = fit_thresholds(self.frames, [parsed], self.train)[0]
+            self._extra[cid] = fit_thresholds(self.frames_for("research"), [parsed], self.train)[0]
         return self._extra[cid]
 
     def tree_conditions(self, tree: Tree) -> list[Condition]:
         return [self.condition(cid) for cid in dict.fromkeys(conditions_used(tree))]
 
-    def tree_dataset(self, tree: Tree, period: Period) -> Dataset:
+    def tree_dataset(self, tree: Tree, period: Period, pairs: PairSet = "research") -> Dataset:
         """Small dataset holding only the conditions a tree uses."""
-        return self.dataset(period, self.tree_conditions(tree))
+        return self.dataset(period, self.tree_conditions(tree), pairs)
 
     def describe(self, cid: str) -> str:
         try:
@@ -134,5 +144,6 @@ def build_workspace(cfg: Config, universe: dict[str, PairData] | None = None) ->
     features = select_features(cfg)
     universe = universe if universe is not None else load_universe(cfg)
     frames = build_frames(cfg, universe, features)
-    report = build_library(cfg, frames, features)
+    research = {p: f for p, f in frames.items() if p in cfg.research_pairs}
+    report = build_library(cfg, research, features)
     return Workspace(cfg=cfg, frames=frames, features=features, conditions=report.kept, redundancy=report)

@@ -13,7 +13,7 @@ RANK_COLUMNS = [
     "train_fitness", "train_sharpe", "train_dsr", "train_n_trades",
     "validation_sharpe", "validation_dsr", "validation_profit_factor", "validation_max_dd_pct",
     "holdout_sharpe", "holdout_dsr", "holdout_profit_factor", "holdout_max_dd_pct",
-    "wf_positive_share", "sensitivity_worst_ratio", "mc_max_dd_pct_95", "mc_max_risk_pct", "rules",
+    "wf_positive_share", "unseen_sharpe", "sensitivity_worst_ratio", "mc_max_dd_pct_95", "mc_max_risk_pct", "rules",
 ]
 
 

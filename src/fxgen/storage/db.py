@@ -518,6 +518,7 @@ class Store:
                 "depth": t["depth"], "n_internal": t["n_internal"],
                 "train_fitness": t["train_fitness"], **by_tree.get(t["tree_id"], {}),
                 "wf_positive_share": rep.get("walkforward", {}).get("positive_share"),
+                "unseen_sharpe": (rep.get("unseen") or {}).get("sharpe"),
                 "sensitivity_worst_ratio": rep.get("sensitivity", {}).get("worst_ratio"),
                 "mc_max_dd_pct_95": rep.get("montecarlo", {}).get("max_dd_pct_at_conf"),
                 "mc_max_risk_pct": rep.get("montecarlo", {}).get("max_risk_pct_for_limit"),

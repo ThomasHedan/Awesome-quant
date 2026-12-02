@@ -18,7 +18,7 @@ from typing import Any
 
 from fxgen.config import load_config
 from fxgen.logging_setup import setup_logging
-from fxgen.pipeline import Cancelled, run_campaign, run_pipeline
+from fxgen.pipeline import Cancelled, run_campaign, run_pipeline, run_stability_study
 from fxgen.storage.db import Store
 
 logger = logging.getLogger(__name__)
@@ -27,10 +27,13 @@ ACTIVE = ("queued", "running", "cancel_requested")
 
 
 def launch_evolution(store: Store, config_path: Path, overrides: dict[str, Any], log_dir: Path,
-                     kind: str = "evolution", styles: list[str] | None = None) -> str:
+                     kind: str = "evolution", styles: list[str] | None = None,
+                     stability: dict[str, int] | None = None) -> str:
     """Validate the config, create the job row and start the worker. Returns the job id."""
     load_config(config_path, overrides)
-    payload = {**overrides, "_styles": styles} if kind == "campaign" else overrides
+    payload = {**overrides, "_styles": styles} if kind == "campaign" else dict(overrides)
+    if kind == "stability":
+        payload["_stability"] = stability or {}
     job_id = store.create_job(kind, payload)
     log_dir.mkdir(parents=True, exist_ok=True)
     log_file = (log_dir / f"{job_id}.log").open("w")
@@ -85,6 +88,7 @@ def work(db: Path, job_id: str, config_path: Path) -> None:
     job = store.get_job(job_id)
     overrides = dict(job["overrides"] or {})
     styles = overrides.pop("_styles", None)
+    stability = overrides.pop("_stability", None)
     cfg = load_config(config_path, overrides)
 
     def progress(stage: str, info: dict[str, Any]) -> None:
@@ -97,7 +101,12 @@ def work(db: Path, job_id: str, config_path: Path) -> None:
         return store.get_job(job_id)["status"] == "cancel_requested"
 
     try:
-        if job["kind"] == "campaign":
+        if job["kind"] == "stability":
+            res = run_stability_study(cfg, store, progress=progress, **(stability or {}))
+            store.update_job(job_id, status="done", progress_json={"stage": "done", "path": res["path"],
+                                                                   "best_tree_agreement": res["best_tree_agreement"],
+                                                                   "styles": res["styles"]})
+        elif job["kind"] == "campaign":
             summary = run_campaign(cfg, store, styles, progress=progress, should_stop=should_stop)
             store.update_job(job_id, status="done", progress_json={"stage": "done", **summary})
         else:

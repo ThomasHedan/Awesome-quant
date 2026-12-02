@@ -77,6 +77,7 @@ def run_permutation_test(universe: dict[str, PairData], cfg: Config, real_best: 
     cfg = cfg.model_copy(update={"backtest": cfg.backtest.model_copy(update={"intrabar_timeframe": None})})
     features = select_features(cfg)
     rng = np.random.default_rng(seed)
+    universe = {p: d for p, d in universe.items() if p in cfg.research_pairs}
     best: list[float] = []
     n_trials = 0
     for k in range(perm.n_runs):

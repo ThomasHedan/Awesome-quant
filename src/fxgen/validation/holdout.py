@@ -55,7 +55,7 @@ def backtest_holdout(ws: Workspace, tree: Tree, ledger: HoldoutLedger, run_id: s
     ledger.record_holdout_access(run_id, tree_hash(tree), source)
     period = ws.period("holdout", allow_holdout=True)
     logger.warning("holdout accessed (%s) for tree %s", source, tree_hash(tree))
-    return run_backtest(tree, ws.tree_dataset(tree, period), ws.rules, ws.cfg.costs, ws.cfg.backtest.risk_per_trade_pct)
+    return run_backtest(tree, ws.tree_dataset(tree, period, "all"), ws.rules, ws.cfg.costs, ws.cfg.backtest.risk_per_trade_pct)
 
 
 def run_holdout_stage(

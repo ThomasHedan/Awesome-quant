@@ -117,6 +117,10 @@ validation:
     n_sims: 1000
     confidence: 0.95
   dsr_min: 0.95                 # deflated Sharpe on train, given every tree tried so far
+  # Pairs kept out of the whole search (GA, thresholds, validation): a survivor must also make money on
+  # them over train + validation. Example: [AUDJPY, EURCHF, NZDUSD]. Empty = off.
+  unseen_pairs: []
+  unseen_min_sharpe: 0.0
   n_candidates: 30              # diverse top trees sent to validation
   n_finalists: 10
 

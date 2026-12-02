@@ -30,6 +30,7 @@ from fxgen.pipeline import (
     run_campaign,
     run_holdout,
     run_pipeline,
+    run_stability_study,
     write_pine,
 )
 from fxgen.storage.db import Store
@@ -166,6 +167,9 @@ def main(argv: list[str] | None = None) -> int:
     mc.add_argument("tree_id")
     web = sub.add_parser("app", help="local web app (http://127.0.0.1:8765)")
     web.add_argument("--port", type=int, default=8765)
+    stab = sub.add_parser("stability", help="multi-seed GA study: recurring conditions, styles, unused features")
+    stab.add_argument("--seeds", type=int, default=5)
+    stab.add_argument("--top", type=int, default=10)
     sub.add_parser("runs", help="list runs")
     sub.add_parser("indicators", help="print the indicator library as Markdown")
     cls = sub.add_parser("classify", help="strategy type of a tree (trend following, mean reversion...)")
@@ -205,6 +209,11 @@ def main(argv: list[str] | None = None) -> int:
             os.environ["FXGEN_CONFIG"] = str(args.config.resolve())
             logger.info("fxgen app on http://127.0.0.1:%d (config %s)", args.port, args.config)
             serve(port=args.port)
+        elif args.command == "stability":
+            res = run_stability_study(cfg, store, args.seeds, args.top)
+            _print({k: res[k] for k in ("path", "best_tree_agreement", "styles", "per_seed")}
+                   | {"recurring_families": res["recurring_families"], "recurring_features": res["recurring_features"][:15],
+                      "features_never_used": len(res["features_never_used"])})
         elif args.command == "runs":
             _print(store.list_runs())
         elif args.command == "classify":

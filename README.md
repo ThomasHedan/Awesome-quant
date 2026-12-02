@@ -33,6 +33,7 @@ Toutes acceptent `--config FICHIER` et `--set section.cle=valeur`.
 | `datasets` | qualité des CSV : plages, trous, doublons, bougies réparées |
 | `evolve` | GA + validation + robustesse + finalistes (sans holdout) |
 | `campaign [--styles ...]` | un run orienté par type de stratégie, puis un portefeuille diversifié |
+| `stability [--seeds 5]` | GA relancé avec plusieurs graines : familles, indicateurs et types qui reviennent, accord des meilleurs arbres |
 | `app [--port 8765]` | app web locale : stratégies, graphiques, éditeur, portefeuille, challenge, lancement de runs |
 | `holdout [RUN_ID]` | holdout des finalistes, une seule fois par run, puis rapports et Pine |
 | `report` / `pine` / `classify TREE_ID` | rapport HTML / export Pine v6 / type de stratégie |
@@ -81,7 +82,7 @@ data:
 | `tree`, `ga` | profondeur max, population, générations, tournoi, crossover, mutation, élitisme, niching, `n_jobs`, `target_style` (type visé) et `style_strength` |
 | `backtest`, `costs` | stop/TP en ATR (`atr_timeframe: D1`), sortie temporelle ou au changement de branche, risque par trade, `intrabar_timeframe` (M1/M5/M15 : départage stop/TP dans une même bougie) ; spread par paire, commission, swap |
 | `fitness` | trades min/max, pénalité de complexité, dépendance à une paire ou à une période |
-| `validation` | walk-forward, permutation, sensibilité, Monte Carlo, `dsr_min`, candidats, finalistes |
+| `validation` | walk-forward, permutation, sensibilité, Monte Carlo, `dsr_min`, `unseen_pairs`, candidats, finalistes |
 | `prop_firm` | DD max, perte journalière max, risque minimal exigé ; `challenge` : phases (objectif, durée, jours tradés min), DD fixe ou suiveur, frais, grille de risque, décote de l'edge |
 | `portfolio` | nombre de stratégies, corrélation max, critère, quota par type, pondération |
 
@@ -94,6 +95,7 @@ data:
 | Holdout verrouillé | le GA le refuse ; lu une seule fois par run ; tout accès manuel est journalisé et compte dans le DSR |
 | Nombre d'essais | DSR (Bailey & López de Prado) avec N = tous les arbres évalués + backtests manuels + accès holdout |
 | Bruit | permutation : tout le pipeline est relancé sur des bougies mélangées (19 runs, p ≤ 0,05) |
+| Paires inédites | `validation.unseen_pairs` : paires exclues du GA, des seuils et de la validation ; un survivant doit aussi y gagner (contrôle `unseen_pairs`) ; le holdout couvre toutes les paires |
 
 **Batterie par arbre.** Un arbre survit s'il passe tous les tests :
 - validation positive ;
@@ -101,7 +103,8 @@ data:
 - walk-forward majoritairement positif ;
 - sensibilité : percentiles ±5 et sorties ×0,8 / ×1,2 gardent au moins 50 % du Sharpe ;
 - Monte Carlo (DD à 95 %) et perte journalière compatibles avec la prop firm ;
-- permutation.
+- permutation ;
+- paires inédites, si `validation.unseen_pairs` est renseigné.
 
 ## Arbres et conditions
 
@@ -215,7 +218,7 @@ Claude Desktop (`claude_desktop_config.json`) :
 | `get_rankings`, `get_tree`, `get_metrics`, `get_trades` | `backtest_tree` (journalisé ; compte dans le DSR) |
 | `get_robustness`, `compare_trees` | `run_robustness`, `classify_strategy` |
 | `get_portfolio` | `build_portfolio`, `simulate_challenge`, `export_pine`, `export_multicharts`, `generate_report` |
-| | `run_campaign` (une recherche par type, en tâche de fond) |
+| | `run_campaign` (une recherche par type), `run_stability` (plusieurs graines), en tâche de fond |
 
 Restrictions côté MCP :
 - les sections `splits` et `storage` ne peuvent pas être modifiées ;

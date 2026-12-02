@@ -36,6 +36,7 @@ class RobustnessReport:
     sensitivity: dict[str, Any] = field(default_factory=dict)
     montecarlo: dict[str, Any] = field(default_factory=dict)
     prop_firm: dict[str, Any] = field(default_factory=dict)
+    unseen: dict[str, Any] = field(default_factory=dict)
     permutation: dict[str, Any] = field(default_factory=dict)
     checks: dict[str, bool] = field(default_factory=dict)
 
@@ -67,6 +68,13 @@ def run_robustness(tree: Tree, ws: Workspace, cfg: Config, context: TrialContext
     report.montecarlo = mc.to_dict()
     prop = prop_firm_limits(trades, full, cfg.prop_firm)
     report.prop_firm = prop.to_dict()
+
+    if cfg.validation.unseen_pairs:
+        held = run_backtest(tree, ws.tree_dataset(tree, full, "unseen"), ws.rules, cfg.costs, risk)
+        report.unseen = {"pairs": list(cfg.validation.unseen_pairs), "sharpe": held.metrics["sharpe"],
+                         "n_trades": held.metrics["n_trades"], "total_r": held.metrics["total_r"],
+                         "per_pair": {p: m["total_r"] for p, m in held.per_pair.items()}}
+        report.checks["unseen_pairs"] = held.metrics["sharpe"] > cfg.validation.unseen_min_sharpe
 
     if context.permutation is not None:
         perm = context.permutation

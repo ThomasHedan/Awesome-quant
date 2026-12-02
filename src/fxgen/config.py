@@ -172,6 +172,8 @@ class ValidationConfig(_Strict):
     sensitivity: SensitivityConfig = SensitivityConfig()
     montecarlo: MonteCarloConfig = MonteCarloConfig()
     dsr_min: float = Field(0.95, gt=0, lt=1)
+    unseen_pairs: list[str] = Field(default_factory=list)
+    unseen_min_sharpe: float = 0.0
     n_candidates: int = Field(30, ge=1)
     n_finalists: int = Field(10, ge=1)
 
@@ -245,6 +247,21 @@ class Config(_Strict):
     prop_firm: PropFirmConfig = PropFirmConfig()
     portfolio: PortfolioConfig = PortfolioConfig()
     storage: StorageConfig = StorageConfig()
+
+    @model_validator(mode="after")
+    def _unseen_pairs_valid(self) -> Config:
+        unseen = self.validation.unseen_pairs
+        unknown = [p for p in unseen if p not in self.data.pairs]
+        if unknown:
+            raise ValueError(f"validation.unseen_pairs {unknown} are not in data.pairs")
+        if unseen and len(self.data.pairs) - len(set(unseen)) < 2:
+            raise ValueError("keep at least 2 pairs for research besides validation.unseen_pairs")
+        return self
+
+    @property
+    def research_pairs(self) -> list[str]:
+        """Pairs the search and the validation may use (all but ``validation.unseen_pairs``)."""
+        return [p for p in self.data.pairs if p not in self.validation.unseen_pairs]
 
     def resolve(self, relative: str) -> Path:
         """Resolve a config path relative to the project root."""

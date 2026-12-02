@@ -69,13 +69,13 @@ async function loadRanking() {
 function renderRanking(stage, note) {
   const type = $("#type").value, surv = $("#survivors").checked;
   const rows = state.rows.filter((r) => (!type || r.strategy_type === type) && (!surv || r.survives));
-  const head = `<tr><th>arbre</th><th>type</th><th>survit</th><th>Sharpe</th><th>DSR</th><th>WF+</th><th>sensib.</th></tr>`;
+  const head = `<tr><th>arbre</th><th>type</th><th>survit</th><th>Sharpe</th><th>DSR</th><th>WF+</th><th>inédites</th><th>sensib.</th></tr>`;
   const body = rows.map((r) => `<tr class="row" data-id="${esc(r.tree_id)}">
       <td>${esc(r.tree_id)}${r.finalist ? " ★" : ""}</td><td>${esc(r.strategy_type || "–")}</td>
       <td class="${r.survives ? "ok" : "ko"}">${r.survives ? "oui" : "non"}</td>
       <td>${fmt(r[`${stage}_sharpe`])}</td><td>${fmt(r[`${stage}_dsr`])}</td>
-      <td>${pct(r.wf_positive_share)}</td><td>${fmt(r.sensitivity_worst_ratio)}</td></tr>`).join("");
-  $("#ranking").innerHTML = head + (body || `<tr><td colspan="7" class="muted">${esc(note || "aucune stratégie")}</td></tr>`);
+      <td>${pct(r.wf_positive_share)}</td><td>${fmt(r.unseen_sharpe)}</td><td>${fmt(r.sensitivity_worst_ratio)}</td></tr>`).join("");
+  $("#ranking").innerHTML = head + (body || `<tr><td colspan="8" class="muted">${esc(note || "aucune stratégie")}</td></tr>`);
   document.querySelectorAll("#ranking tr.row").forEach((tr) => tr.addEventListener("click", () => {
     document.querySelectorAll("#ranking tr.row").forEach((x) => x.classList.toggle("selected", x === tr));
     showTree(tr.dataset.id);

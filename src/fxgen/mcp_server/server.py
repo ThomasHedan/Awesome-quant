@@ -163,7 +163,8 @@ def get_rankings(
     if survivors_only:
         df = df[df["survives"] == True]  # noqa: E712
     cols = ["tree_id", "survives", "finalist", "strategy_type", "n_internal", "train_fitness", f"{stage}_sharpe", f"{stage}_dsr",
-            f"{stage}_profit_factor", f"{stage}_max_dd_pct", "wf_positive_share", "sensitivity_worst_ratio", "mc_max_risk_pct"]
+            f"{stage}_profit_factor", f"{stage}_max_dd_pct", "wf_positive_share", "unseen_sharpe", "sensitivity_worst_ratio",
+            "mc_max_risk_pct"]
     cols = list(dict.fromkeys(c for c in cols if c in df.columns))
     rows = df[cols].head(top_n).astype(object).where(df[cols].head(top_n).notna(), None).to_dict("records")
     run = st.get_run(rid)
@@ -245,6 +246,7 @@ def get_robustness(tree_id: TreeId, run_id: RunId = None) -> dict[str, Any]:
         "walkforward": _round(report["walkforward"]),
         "sensitivity": _round({k: report["sensitivity"][k] for k in ("base_sharpe", "worst_sharpe", "median_ratio", "worst_ratio", "passed")}),
         "montecarlo": _round(report["montecarlo"]),
+        "unseen_pairs": _round(report.get("unseen") or {}),
         "prop_firm": _round(report.get("prop_firm") or {}),
         "permutation": _round({k: perm.get(k) for k in ("real_best", "permuted_best", "p_value", "tree_p_value", "z_score")}) if perm else None,
         "run_walkforward_process": _round(_json(st.get_run(rid).get("walkforward_json"))),
@@ -319,6 +321,26 @@ def run_campaign(
     job_id = jobs.launch_evolution(store(), config_path(), overrides, cfg.resolve(cfg.storage.output_dir) / "jobs",
                                    kind="campaign", styles=list(styles) if styles else None)
     return {"job_id": job_id, "status": "running", "hint": "poll get_job_status(job_id)"}
+
+
+@mcp.tool()
+@_errors
+def run_stability(
+    n_seeds: Annotated[int, Field(ge=2, le=20)] = 5,
+    top_n: Annotated[int, Field(ge=1, le=50)] = 10,
+    config_overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Start, in the background, a multi-seed GA study on train: conditions and features that keep coming back,
+    style mix, agreement between seeds' best trees, and features never used (candidates to exclude).
+    Every tree evaluated counts as a trial for the deflated Sharpe."""
+    overrides = config_overrides or {}
+    locked = [k for k in overrides if k in LOCKED_OVERRIDES]
+    if locked:
+        raise HoldoutLockedError(f"overriding {locked} is not allowed from MCP (it could expose the holdout)")
+    cfg = base_config()
+    job_id = jobs.launch_evolution(store(), config_path(), overrides, cfg.resolve(cfg.storage.output_dir) / "jobs",
+                                   kind="stability", stability={"n_seeds": n_seeds, "top_n": top_n})
+    return {"job_id": job_id, "status": "running", "hint": "poll get_job_status(job_id); the result path is in progress"}
 
 
 @mcp.tool()
